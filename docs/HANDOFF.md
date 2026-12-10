@@ -4,24 +4,14 @@
 
 ## 当前状态
 - 已完成里程碑：**M0（脚手架）功能与门禁已完成**，`scripts/check.ps1` **五关全绿**（本地实测，见下「验收证据」）。
-- 唯一未闭环项：`pnpm tauri dev` 出空窗需在用户桌面会话人工确认（沙箱无桌面/无网络）；远端 push 未执行（沙箱无网络）。
-- 下一步（S1）：**等用户确认空窗 + 绿灯后进入 M1**，本会话不得自行开工。
+- `pnpm tauri dev` 空窗：**用户 2026-12-10 在本机确认通过**（960×640、原生标题栏、devtools 无红错）。
+- 远端：已 rebase 到 GitHub 初始提交之上并 **push 完成**；本地 `main` == `origin/main`（`af7d4f7 Initial commit` → `3369daf chore(m0)` → `ba0cdff docs(m0)`）。
+- **M0 已闭环，可进入 M1（会话 S1）**。开工前仍只读：`AGENTS.md` / 方案 §2§3§4§9-M1 行 / 本文件 / 任务书；一次只做一个子步骤。
 - 契约版本：`contract.ts` 已按 §6 落全量类型；字段细节在 M1 冻结。
 
-## 交接待办（用户侧，两条）
-```powershell
-# 1) 空窗验证（桌面会话，需 WebView2）
-cd D:\github\ArchiveKit\apps\desktop
-pnpm tauri dev        # 期望：960x640 原生标题栏空窗，devtools 无红错
-
-# 2) 推送（沙箱无外网，未能执行）
-cd D:\github\ArchiveKit
-git push -u origin main
-```
-- 仓库已初始化：分支 `main`，远端 `origin = https://github.com/zhongyuanyidiankeng/ArchiveKit.git`，首个提交 `chore(m0): ...`（81 文件）。
-- 提交身份是**仓库级**的 `zhongyuanyidiankeng <zhongyuanyidiankeng@users.noreply.github.com>`（全局 git 身份本机为空）。若要换成自己的：
-  `git config user.name "..." && git config user.email "..." && git commit --amend --reset-author --no-edit`
-- `.git` 由沙箱账户（CodexSandboxOffline）创建，但 ACL 继承 `Authenticated Users: Modify`，用户账户可直接读写；用户侧 git 不会报 dubious ownership（仓库根目录 owner = Ziroom）。
+## 交接待办（用户侧）
+- **无。** 空窗已验证、代码已推送，M0 待办清空。
+- 可选（非阻塞）：把提交身份从占位的 `zhongyuanyidiankeng <...@users.noreply.github.com>` 换成真实身份；历史已推送，非必须。
 
 ## 环境基线（2026-12-10 实测）
 - Rust：rustc/cargo **1.100.1**，全部在 D 盘：`RUSTUP_HOME=D:\software\rust\rustup`、`CARGO_HOME=D:\software\rust\cargo`（`C:\Users\<u>\.cargo` / `.rustup` **均不存在**，无残留）。toolchain `stable-x86_64-pc-windows-msvc` 含 rustc/cargo/rustfmt/cargo-clippy，`rust-toolchain.toml` 覆盖生效，**不会触发下载**。
