@@ -1,0 +1,32 @@
+{
+  "name": "archivekit-desktop",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "typecheck": "vue-tsc --noEmit -p tsconfig.json",
+    "tauri": "tauri"
+  },
+  "dependencies": {
+    "@tanstack/vue-virtual": "^3.13.58",
+    "@tauri-apps/api": "^2.13.0",
+    "lucide-vue-next": "^1.0.0",
+    "pinia": "^4.1.0",
+    "reka-ui": "^2.12.0",
+    "vue": "^3.5.47",
+    "vue-i18n": "^11.4.27",
+    "vue-router": "^5.6.1"
+  },
+  "devDependencies": {
+    "@tailwindcss/vite": "^4.3.5",
+    "@tauri-apps/cli": "^2.13.0",
+    "@vitejs/plugin-vue": "^6.1.1",
+    "tailwindcss": "^4.3.5",
+    "typescript": "^5.9.3",
+    "vite": "^8.4.2",
+    "vue-tsc": "^3.4.1"
+  }
+}

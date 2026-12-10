@@ -1,0 +1,27 @@
+/* Tailwind v4 是 CSS-first：只需 @import，无需 tailwind.config.js / postcss 三件套。 */
+@import 'tailwindcss';
+@import './tokens.css';
+
+* { box-sizing: border-box; }
+
+html,
+body,
+#app {
+  height: 100%;
+}
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font);
+  font-size: 14px;
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* 所有数字（进度、大小、速度）等宽，防抖动。 */
+.tabular-nums,
+[data-numeric] {
+  font-variant-numeric: tabular-nums;
+}

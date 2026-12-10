@@ -1,0 +1,18 @@
+/* Design tokens —— 唯一颜色/圆角/阴影来源（archivekit_v3.md §8.1）。
+   任何组件不得硬编码颜色，只能引用这里的变量。 */
+:root {
+  --bg: #F7F8FA;  --surface: #FFFFFF;  --surface-2: #F1F3F6;  --border: #E6E8EC;
+  --text: #111827;  --text-2: #6B7280;  --text-3: #9CA3AF;
+  --accent: #4F6BF6;  --accent-soft: rgba(79,107,246,.10);  --on-accent: #FFFFFF;
+  --success: #30A46C;  --warning: #F5A524;  --danger: #E5484D;
+  --radius-lg: 16px;  --radius: 12px;  --radius-sm: 8px;
+  --shadow: 0 1px 2px rgba(16,24,40,.06), 0 8px 24px rgba(16,24,40,.06);
+  --font: 'Segoe UI Variable Text', 'Microsoft YaHei UI', system-ui, sans-serif;
+  --ease: cubic-bezier(.2,.8,.2,1);
+}
+:root[data-theme='dark'] {
+  --bg: #0F1115;  --surface: #171A21;  --surface-2: #1E222B;  --border: #2A2F3A;
+  --text: #E8EAF0;  --text-2: #9AA3B2;  --text-3: #6B7383;
+  --accent: #7C8CFF;  --accent-soft: rgba(124,140,255,.14);  --on-accent: #0F1115;
+  --shadow: 0 1px 2px rgba(0,0,0,.4), 0 8px 24px rgba(0,0,0,.35);
+}

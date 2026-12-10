@@ -1,0 +1,15 @@
+[package]
+name = "ac-cli"
+description = "ArchiveKit command line interface (M0: skeleton only)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "ac-cli"
+path = "src/main.rs"
+
+[dependencies]
+ac-engine = { workspace = true }
+clap = { workspace = true }

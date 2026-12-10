@@ -1,0 +1,38 @@
+[workspace]
+resolver = "2"
+members = ["crates/ac-engine", "crates/ac-cli", "apps/desktop/src-tauri"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.88"
+publish = false
+
+[workspace.dependencies]
+ac-engine = { path = "crates/ac-engine" }
+thiserror = "2"
+clap = { version = "4", features = ["derive"] }
+
+# ---------------------------------------------------------------------------
+# Release 体积 / 速度配置（archivekit_v3.md §3.3 原样落地）
+# 整体压体积；热路径 codec 单独 opt-level = 3。
+# panic 保持默认 unwind，严禁改为 abort（坏包不应导致整机闪退）。
+# 热路径 package 名先用 §3.3 的占位，M2/M3 落地后用 `cargo tree` 校正。
+# ---------------------------------------------------------------------------
+[profile.release]
+opt-level = "s"
+lto = "fat"
+codegen-units = 1
+strip = true
+
+[profile.release.package.miniz_oxide]
+opt-level = 3
+
+[profile.release.package.zlib-rs]
+opt-level = 3
+
+[profile.release.package.lzma-rust2]
+opt-level = 3
+
+[profile.release.package.sevenz-rust2]
+opt-level = 3

@@ -1,0 +1,7 @@
+# 锁 channel：只跟随 stable，不漂到 nightly；MSVC 目标固定 x64。
+# 需要精确复现时把 channel 换成具体版本号（如 "1.100.1"）。
+[toolchain]
+channel = "stable"
+components = ["rustfmt", "clippy"]
+targets = ["x86_64-pc-windows-msvc"]
+profile = "minimal"
