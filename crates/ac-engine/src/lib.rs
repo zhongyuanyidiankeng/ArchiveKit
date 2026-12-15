@@ -2,7 +2,8 @@
 //!
 //! M1 shipped the foundation modules ([`error`], [`safe_path`], [`detect`],
 //! [`limits`], [`progress`]). M2a adds the ZIP read backend, M2b the ZIP writer,
-//! M2c the TAR / TAR.GZ / GZ backends plus `intoFolder` layout handling, M3 the 7Z backend.
+//! M2c the TAR / TAR.GZ / GZ backends plus `intoFolder` layout handling, M3 the 7Z backend,
+//! M4 the read-only RAR backend (default-on `rar-unrar` feature).
 
 pub mod detect;
 pub mod encoding;
@@ -269,10 +270,7 @@ pub fn open(path: &Path, opts: &OpenOptions) -> Result<Box<dyn ArchiveReader>, A
         )?)),
         Some(FormatKind::Gz) => Ok(Box::new(formats::gz::GzReader::open(path, opts)?)),
         Some(FormatKind::SevenZ) => Ok(Box::new(formats::sevenz::SevenzReader::open(path, opts)?)),
-        Some(other) => Err(ArchiveError::UnsupportedFormat(format!(
-            "{} reader is not implemented yet",
-            other.as_str()
-        ))),
+        Some(FormatKind::Rar) => Ok(Box::new(formats::rar::RarReader::open(path, opts)?)),
         None => Err(ArchiveError::UnsupportedFormat(String::from(
             "unrecognised container magic",
         ))),
@@ -281,8 +279,8 @@ pub fn open(path: &Path, opts: &OpenOptions) -> Result<Box<dyn ArchiveReader>, A
 
 /// Create an archive from files or directories.
 ///
-/// ZIP (M2b), TAR / TAR.GZ / GZ (M2c) and 7Z (M3) are implemented; RAR returns
-/// [`ArchiveError::UnsupportedFormat`] until its milestone lands.
+/// ZIP (M2b), TAR / TAR.GZ / GZ (M2c) and 7Z (M3) are implemented. RAR is read-only
+/// by design (sect. 5.2) and always returns [`ArchiveError::UnsupportedFormat`].
 pub fn create(req: &CreateRequest, ctx: &TaskCtx<'_>) -> Result<CreateReport, ArchiveError> {
     match req.format {
         FormatKind::Zip => formats::zip_write::create_zip(req, ctx),

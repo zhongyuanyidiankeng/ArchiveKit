@@ -1,6 +1,108 @@
 ﻿# HANDOFF —— 跨会话交接
 
-## 最新状态：M3（7Z）已完成（会话 S3，2026-12-14）
+## 最新状态：M4（RAR 只读）已完成（会话 S4，2026-12-15）
+
+- 范围纪律：只做 M4（RAR 只读），做完即停。**M5 / 前端 UI / `contract.ts` 未动**。
+- 验收结论：
+  - `scripts/check.ps1` **五关全绿**（原文见下）。
+  - `cargo test --workspace` **124 绿**：M3 结束时 108 + 新增 `rar_read` 16。
+  - `scripts/verify-rar-memory.ps1` → `VERIFY RAR MEMORY PASSED`：512 MiB 单条目，RSS baseline 2.5 MB / peak 13.4 MB / delta **10.9 MB**（阈值 150 MB，18 次 20 ms 采样）。
+- 样本：`tests/fixtures/rar/` 5 个真实 RAR（`rar4.rar`、`rar5.rar`、`solid.rar`、`encrypted.rar`、`encrypted-content.rar`），生成方式 / 条目哈希 / 归档哈希 / 密码见 `tests/fixtures/rar/README.md`（密码 `archivekit-rar-pass`）。
+- RARLAB license：`unrar_sys 0.5.8` 随附 `vendor/unrar/license.txt`（UnRAR license）——允许免费用于任何处理 RAR 归档的软件，**禁止**用其源码开发 RAR 兼容压缩器 / 重建压缩算法；若分发修改过的 UnRAR 源码须附带许可文本与源码。本项目**只读解压、不修改 UnRAR 源码**，符合；产品发布时须随附该许可文本。Rust 包装层 `unrar` crate 为 MIT/Apache-2.0。
+- 沙箱环境：本会话 `rsproxy.cn` 在沙箱内 DNS 仍不可达（`curl` exit 6），但 `unrar` / `unrar_sys 0.5.8` 已在本机 Cargo 缓存，全程 `CARGO_NET_OFFLINE=true` 完成，无需联网。
+
+### 本会话改动文件
+
+- `Cargo.toml`（修改）：`[workspace.dependencies]` 增加 `unrar = "=0.5.8"`（§3.1/§3.2 注释；含 build.rs 修复说明）。
+- `Cargo.lock`（修改）：离线加入 `unrar 0.5.8`、`unrar_sys 0.5.8`、`widestring` 等。
+- `crates/ac-engine/Cargo.toml`（修改）：`[features] default = ["rar-unrar"]`、`rar-unrar = ["dep:unrar"]`；可选依赖 `unrar = { workspace = true, optional = true }`。
+- `crates/ac-engine/build.rs`（新增）：Windows + `rar-unrar` 时输出 `cargo:rustc-link-lib=advapi32`，修 `unrar_sys 0.5.8` 在 MSVC 上的 LNK2019（见偏差）。
+- `crates/ac-engine/src/formats/rar.rs`（新增）：`RarBackend` trait（`list` / `extract`）、`RarReader`（`ArchiveReader` 适配器）、`UnrarBackend`（feature `rar-unrar`）。`extract` 先 listing 做条目数 / 磁盘空间限制，再由 `open_for_processing` 逐条：过滤 → `safe_join`（拦截进 warnings）→ `has_reparse_ancestor` → overwrite 策略 → 同目录临时文件 `.archivekit-{pid}-{seq}-{attempt}.tmp` → `header.extract_to(verbatim 临时路径)` → `check_entry_write` → `fs::rename`；失败清临时文件。错误统一 `ArchiveError`，进度按条目推进，条目边界检查取消。
+- `crates/ac-engine/src/formats/mod.rs`（修改）：`pub mod rar;`。
+- `crates/ac-engine/src/lib.rs`（修改）：`open()` 增加 `Some(FormatKind::Rar) => RarReader::open(...)`，删除已不可达的 `Some(other)` 分支，模块 doc 更新。
+- `crates/ac-engine/tests/rar_read.rs`（新增，16 个）：RAR4 / RAR5 list + extract + 已知 SHA-256、固实归档、加密头（无 / 错 / 对密码）、仅内容加密（无 / 错 / 对密码）、条目过滤（普通 + 固实）、overwrite Rename / Skip / Overwrite、RAR 创建 → `UnsupportedFormat`、手工 RAR4 穿越条目 → warnings + 只提取合法条目、截断 / 翻转字节 → `Corrupt` 不 panic、条目数限制 → `LimitExceeded`、进度到声明总和、开始前 / 首条后取消。
+- `crates/ac-engine/examples/rar_probe.rs`（新增）：`unrar 0.5.8` API 探针（自带 `#[link(name = "advapi32")]`，见坑）。
+- `tests/fixtures/rar/`（新增）：5 个真实 RAR + `README.md`（含 `encrypted-content.rar` 额外夹具：仅内容加密，846 B，SHA-256 `40c362cbf3e1611c011fc3aab68d0f2e3f683cc0d538d79c7fc2d45a3b54ecc5`）。
+- `scripts/verify-rar-memory.ps1`（新增）：512 MiB 单条目内存验收（WinRAR 7.11 `Rar.exe a -m0` 造样本；`ac-cli extract` 每 20 ms 采样 WorkingSet64；校验尺寸 + SHA-256）。
+- `docs/HANDOFF.md`（修改）：本文件。
+
+### 已验证 API（`unrar` / `unrar_sys` 0.5.8，feature `rar-unrar`；探针 `examples/rar_probe.rs`）
+
+| 项 | 真实签名 / 结论 |
+|:--|:--|
+| 依赖 | `unrar = "=0.5.8"`（`unrar_sys 0.5.8`，MIT/Apache-2.0；含 RARLAB C++ 源码，需 MSVC）；ac-engine feature `rar-unrar`（`default = ["rar-unrar"]`） |
+| 打开 | `Archive::new(&path)` / `Archive::with_password(&path, &pw)` → `Archive<'a>` |
+| 列表 | `open_for_listing() -> Result<OpenArchive<List, CursorBeforeHeader>, UnrarError>`；`Iterator<Item = Result<FileHeader, UnrarError>>`；`has_encrypted_headers()`、`is_solid()`、`is_locked()` |
+| 元数据 | `FileHeader { filename: PathBuf, unpacked_size: u64, file_crc: u32, file_time: u32, method: u8, file_attr: u32 }` + `is_directory()`、`is_encrypted()`；**无 packed size** |
+| 时间 | `file_time` 为 DOS 日期时间打包：`date = file_time >> 16`，`time = file_time & 0xffff`；夹具 `0x5c214000` = 2026-01-01 08:00 UTC = `1767254400` |
+| 遍历 | `open_for_processing() -> Result<OpenArchive<Process, CursorBeforeHeader>, UnrarError>`；`read_header() -> Result<Option<OpenArchive<Process, CursorBeforeFile>>, UnrarError>`；`entry() -> &FileHeader` |
+| 解压写盘 | `extract_to(&Path) -> Result<OpenArchive<Process, CursorBeforeHeader>, UnrarError>`：内部 `RARProcessFileW(..., RAR_EXTRACT, NULL, dest)` 直接写目标路径；支持 `\\?\` verbatim 路径和覆盖已存在文件。**不要用 `read()` / `read_bytes()`**（整条读入内存） |
+| 跳过 | `skip()`（推进到下一条目；固实归档中跳过前项后仍能正确提取后续所选条目，已测） |
+| 错误 | `UnrarError { code: Code, when: When }`；`Code::{MissingPassword, BadPassword, BadData, BadArchive, EOpen, ECreate, EWrite, ...}`；`When::{Open, Read, Process}` |
+| 密码错误时点 | 头加密：list → `MissingPassword@Read` / `BadPassword@Read`；仅内容加密：extract → `MissingPassword@Process` / `BadPassword@Process`（错密码偶见 `BadData@Process`，按 `WrongPassword` 处理） |
+| 截断 / 损坏 | 半截文件 → `BadData@Process`（CRC）；过短 marker → `BadArchive@Open`；RAR4 头截断 list → `BadData@Read` |
+| 链接缺陷 | `unrar_sys 0.5.8` 的 build.rs 只发 `powrprof` / `shell32`，漏 `advapi32`（注册表 / 令牌 / ACL / `CryptGenRandom`）；`crates/ac-engine/build.rs` 补 `advapi32`（lib / bin / 集成测试生效；examples 不继承） |
+
+### 实测坑（下游必读）
+
+- **`unrar_sys` C++ 编译慢**：`cargo clean` 后首次 `clippy --all-targets` / `test` 会重编 RARLAB C++（本会话冷启动整轮 432.2s：clippy 84.3s、test 306.9s；增量 183.1s）。
+- **`unrar` 内部 `CString::new(...).unwrap()`**：密码含 NUL 字节会 panic → 实现在 `checked_password` 中提前返回 `WrongPassword`；空字符串密码按“未提供”处理。
+- **不要用 `read()` / `read_bytes()`**：会把整条读进内存，违反防 OOM。必须 `extract_to(同目录临时文件)` + `rename`。
+- **`file_time` 是 DOS 打包值**，不是 Unix 秒（`rar5.rar` 文件条目 2026-01-01 08:00 UTC，目录条目 `1797330520`）。
+- **RAR 内部路径用反斜杠**（`dir\note.txt`），entry 名归一化为 `/`；RAR4 夹具没有 `dir` 目录条目（靠建父目录）；RAR5 有。
+- **路径穿越**：unrar 会把 RAR4 的 `C:\abs.txt` 列成 `C_\abs.txt`，测试用 `..\evil.txt` / `\rooted.txt` / `dir\..\..\up.txt` 构造穿越条目；引擎 `safe_join` 拦截并跳过（进 warnings），只提取 `good.txt`。
+- **examples 不继承 build-script 链接标志**：`crates/ac-engine/build.rs` 的 `advapi32` 对 lib / bin / 集成测试生效，但同包 example 链接时收不到 → `examples/rar_probe.rs` 必须自带 `#[cfg(windows)] #[link(name = "advapi32")] extern "C" {}`（实测移除即 LNK2019）。
+- 取消只在条目间检查（同步 C++ `RARProcessFileW` 期间不可抢占）；进度也是条目粒度（crate 未暴露 `UCM_PROCESSDATA` 回调）。
+
+### M4 内存验收（`scripts/verify-rar-memory.ps1 -SkipBuild` 原文，2026-12-15）
+
+```
+ac-cli : D:\github\ArchiveKit\target\debug\ac-cli.exe
+WinRAR : C:\Program Files\WinRAR\Rar.exe
+writing 512 MiB payload ... ok (536870912 bytes)
+creating single-entry RAR (-m0) ... ok (536871084 bytes)
+extracting while sampling RSS ... done
+  ok: ac-cli: extracted 1 files, 536870912 bytes, skipped 0
+  ok: extracted size 536870912
+  ok: sha256 65A33EEB2D66994ADFCDCA658F19B2C89C004A86519DDB3E2364408DD544B679
+RSS baseline: 2.5 MB, peak: 13.4 MB, delta: 10.9 MB (limit 150 MB, 18 samples)
+  ok: RSS delta 10.9 MB < 150 MB
+VERIFY RAR MEMORY PASSED
+```
+
+### M4 门禁（`scripts/check.ps1` 原文，2026-12-15，`CARGO_NET_OFFLINE=true`）
+
+```
+[1/5] fmt ... OK (1.0s)
+[2/5] clippy ... OK (20.2s)
+[3/5] test ... OK (146.0s)
+[4/5] typecheck ... OK (8.4s)
+[5/5] build ... OK (7.3s)
+ALL 5 GATES PASSED (183.1s)
+```
+
+（冷启动全量重建那次为 `fmt 1.8s / clippy 84.3s / test 306.9s / typecheck 19.6s / build 19.4s / ALL 5 GATES PASSED (432.2s)`；上面是最终状态复跑的原文。）
+
+### 偏差 / 需人工确认
+
+1. **`Entry.packed_size` 对 RAR 为 `None`**：`unrar` 的 `FileHeader` 不提供压缩大小。
+2. **进度按条目粒度**：`unrar` crate 未暴露 `UCM_PROCESSDATA` 回调，`bytes_done` 在每条目完成后更新；`bytes_total` = 非目录条目 `unpacked_size` 之和（夹具 4162）。
+3. **取消在条目边界检查**（循环入口 + 每条目 `read_header` 前）；同步 C++ 提取期间不可中断。
+4. **额外夹具 `encrypted-content.rar`**：任务书点名 4 个样本；为覆盖“头明文、仅内容加密”的密码路径另加了第 5 个（`-p`，非 `-hp`），密码相同。
+5. **`rar4.rar` 为手工 RAR4 stored 归档**：WinRAR 7.11 已不能创建 RAR4（`-ma4` 未知选项），已用官方 `UnRAR.exe t/x` 验证并记录在 `tests/fixtures/rar/README.md`。
+6. **`OpenOptions.filename_encoding` 对 RAR 忽略**：文件名由 unrar 按 RAR 自身的编码处理。
+7. **`crates/ac-engine/build.rs` 链接修复**：上游 `unrar_sys 0.5.8` 的 Windows 构建脚本漏 `advapi32`，不修则 MSVC 链接 `ac-cli` / 测试报 LNK2019；仅 Windows + `rar-unrar` 时生效。
+8. **清单外依赖**：仅新增 §3.2 已有 `unrar = "=0.5.8"`；未新增其他依赖。
+
+### 遗留项 / 下一会话提醒
+
+1. 前端未接入 RAR 只读（按里程碑安排，M5+）。
+2. M1~M4 全部改动仍在工作区，**未提交 git**（等用户决定 commit/push）。
+3. 运行 `scripts/check.ps1` 前如改动涉及 clean，预留 `unrar_sys` C++ 重编时间（约 2–5 分钟）。
+4. 沙箱内 cargo 仍须 `$env:CARGO_NET_OFFLINE='true'`（crates 已全在本地缓存；rsproxy 在沙箱 DNS 不可达）。
+5. 产品发布需随附 RARLAB UnRAR license 文本（见上）。
+
+## 历史状态：M3（7Z）已完成（会话 S3，2026-12-14）
 
 - 范围纪律：只做 M3（7Z 读 + 写 + CLI 分派 + 测试 + 第三方验收），做完即停。**RAR（M4）与前端 UI 未动**（`contract.ts` 只给 `CompressArgs` 追加可选 `solid?: boolean`）。
 - 验收结论：
@@ -363,10 +465,10 @@ ALL 5 GATES PASSED (190.9s)
 > 每个会话结束必须更新本文件；下一个会话开工前必读。只保留最新状态，历史决策**追加不删**。
 
 ## 当前状态
-- 已完成里程碑：**M0 / M1 / M2a / M2b / M2c / M3**。引擎支持 zip / tar / tar.gz / gz / 7z 的 list + extract + create（RAR 待 M4）。M3 门禁五关全绿见本文件顶部；`cargo test --workspace` 共 **108** 个测试全绿；7Z 第三方互通 `scripts/verify-sevenz.ps1` PASS。**下一步：M4（RAR）**。
+- 已完成里程碑：**M0 / M1 / M2a / M2b / M2c / M3 / M4**。引擎支持 zip / tar / tar.gz / gz / 7z 的 list + extract + create，以及 RAR 的 list + extract（只读）。M4 门禁五关全绿见本文件顶部；`cargo test --workspace` 共 **124** 个测试全绿；RAR 内存验收 `scripts/verify-rar-memory.ps1` PASS。**下一步：M5（见 `docs/prompts/ready/`）**。
 - 下方「历史：M0 时的状态」等小节是 M0 快照，仅供参考，不要当作当前状态。
-- M0 时代的空窗验证（`pnpm tauri dev` 960×640 通过）与远端推送状态见下方历史小节；M1~M3 均**未提交**，工作区改动待用户决定何时 commit/push。
-- 契约版本：`contract.ts` 已按 §6 落全量类型；M3 为 `CompressArgs` 追加可选 `solid`（7z only）。
+- M0 时代的空窗验证（`pnpm tauri dev` 960×640 通过）与远端推送状态见下方历史小节；M1~M4 均**未提交**，工作区改动待用户决定何时 commit/push。
+- 契约版本：`contract.ts` 已按 §6 落全量类型；M3 为 `CompressArgs` 追加可选 `solid`（7z only）；M4 未改前端契约。
 
 ## 历史：交接待办（M0，2026-12-10，已清空）
 - **无。** 空窗已验证、代码已推送，M0 待办清空。
