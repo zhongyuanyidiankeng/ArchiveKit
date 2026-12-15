@@ -12,10 +12,13 @@
     powershell -NoProfile -ExecutionPolicy Bypass -File scripts/check.ps1
 .EXAMPLE
     powershell -NoProfile -ExecutionPolicy Bypass -File scripts/check.ps1 -SkipFrontend
+.EXAMPLE
+    powershell -NoProfile -ExecutionPolicy Bypass -File scripts/check.ps1 -E2E
 #>
 [CmdletBinding()]
 param(
-    [switch]$SkipFrontend
+    [switch]$SkipFrontend,
+    [switch]$E2E
 )
 
 # 注意：本机 ExecutionPolicy 默认 Restricted，请用 -ExecutionPolicy Bypass 调用本脚本。
@@ -46,6 +49,12 @@ $Gates.Add(@{ Label = 'test';   Dir = $Root;    Exe = $CargoExe; Args = @('test'
 if (-not $SkipFrontend) {
     $Gates.Add(@{ Label = 'typecheck'; Dir = $Desktop; Exe = $PnpmExe; Args = @('run', 'typecheck') })
     $Gates.Add(@{ Label = 'build';     Dir = $Desktop; Exe = $PnpmExe; Args = @('run', 'build') })
+}
+if ($E2E) {
+    # 可选闸口：真实 ac-cli 端到端往返（create -> extract -> SHA-256 比对）。
+    $PowerShellExe = Resolve-Tool -Name 'powershell' -Fallback $null
+    $E2EScript = Join-Path $Root 'scripts/e2e-m2.ps1'
+    $Gates.Add(@{ Label = 'e2e'; Dir = $Root; Exe = $PowerShellExe; Args = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $E2EScript) })
 }
 
 # Tauri 在编译期会读取 frontendDist（apps/desktop/dist）；全新克隆时该目录不存在，

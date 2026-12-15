@@ -50,6 +50,8 @@ export interface CompressArgs {
   level: Level
   password?: string
   encryptNames?: boolean
+  /** 7z only: solid archive (default true); --no-solid maps to false. */
+  solid?: boolean
 }
 
 export type TaskEvent =

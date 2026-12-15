@@ -1,15 +1,15 @@
 [package]
 name = "ac-cli"
-description = "ArchiveKit command line interface (M0: skeleton only)"
+description = "ArchiveKit command line interface"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 publish.workspace = true
 
-[[bin]]
-name = "ac-cli"
-path = "src/main.rs"
-
 [dependencies]
 ac-engine = { workspace = true }
 clap = { workspace = true }
+
+[dev-dependencies]
+# 测试用：生成 ZIP 夹具
+zip = { workspace = true }

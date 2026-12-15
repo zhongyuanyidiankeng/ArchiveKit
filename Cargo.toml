@@ -5,13 +5,25 @@ members = ["crates/ac-engine", "crates/ac-cli", "apps/desktop/src-tauri"]
 [workspace.package]
 version = "0.1.0"
 edition = "2021"
-rust-version = "1.88"
+rust-version = "1.89"
 publish = false
 
 [workspace.dependencies]
 ac-engine = { path = "crates/ac-engine" }
 thiserror = "2"
 clap = { version = "4", features = ["derive"] }
+# §3.1 允许清单：ZIP 容器 + GBK 文件名解码。
+# zip 9.9.0 起 `deflate` 只含 deflate(zopfli+flate2/zlib-rs)，deflate64 是独立 feature，
+# §3.2 要求的“deflate64 解码”需显式追加 `deflate64`；不开启 zstd/xz/ppmd/bzip2/lzma。
+zip = { version = "=9.9.0", default-features = false, features = ["deflate", "deflate64", "aes-crypto"] }
+encoding_rs = "0.8"
+# §3.1 允许清单：目录遍历（M2b 打包时枚举输入目录，不跟随符号链接）
+walkdir = "2"
+# §3.1 允许清单：TAR / TAR.GZ 容器读写（M2c）；GZ 编解码复用 flate2。
+tar = "0.4"
+# §3.1/§3.2 允许清单：7Z 容器读写（M3）。仅开启 compress + aes256；
+# default-features = false 关掉 brotli/bzip2/deflate/lz4/ppmd/zstd 等非必需 codec。
+sevenz-rust2 = { version = "=0.28.0", default-features = false, features = ["compress", "aes256"] }
 
 # ---------------------------------------------------------------------------
 # Release 体积 / 速度配置（archivekit_v3.md §3.3 原样落地）
@@ -36,3 +48,15 @@ opt-level = 3
 
 [profile.release.package.sevenz-rust2]
 opt-level = 3
+
+# ---------------------------------------------------------------------------
+# 测试 / debug 构建：LZMA2 preset 9 在未优化代码里慢几个数量级（M3 实测 1.5 MiB
+# 文本要跑 20 多分钟），给两个 7Z 热路径包开优化，cargo test 才跑得动。
+# 只影响 dev/test，release 仍用上面的 §3.3 配置。
+# ---------------------------------------------------------------------------
+[profile.dev.package.lzma-rust2]
+opt-level = 3
+
+[profile.dev.package.sevenz-rust2]
+opt-level = 3
+

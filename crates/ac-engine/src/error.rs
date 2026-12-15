@@ -68,6 +68,25 @@ impl From<std::io::Error> for ArchiveError {
     }
 }
 
+/// Map a raw [`std::io::Error`] onto [`ArchiveError`], keeping the stable
+/// `DiskFull` / `PermissionDenied` codes (§5.5).
+pub fn map_io(err: std::io::Error) -> ArchiveError {
+    use std::io::ErrorKind;
+    match err.kind() {
+        ErrorKind::PermissionDenied => ArchiveError::PermissionDenied(err.to_string()),
+        ErrorKind::NotFound => ArchiveError::Io(err.to_string()),
+        ErrorKind::InvalidData => ArchiveError::Corrupt(err.to_string()),
+        _ => {
+            // ENOSPC (39) / ERROR_DISK_FULL (112) are not a stable `ErrorKind`.
+            if matches!(err.raw_os_error(), Some(39) | Some(112)) {
+                ArchiveError::DiskFull(err.to_string())
+            } else {
+                ArchiveError::Io(err.to_string())
+            }
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::ArchiveError;
