@@ -151,6 +151,71 @@ fn gzip(data: &[u8]) -> Vec<u8> {
     out
 }
 
+#[test]
+fn regression_layout_overwrite_merges_and_preserves_other_files() {
+    let tmp = TempDir::new("merge");
+    let path = tmp.join("pkg.tar");
+    write_bytes(
+        &path,
+        &tar_bytes(&[], &[("project/sub/a", b"new"), ("project/b", b"b")]),
+    );
+    for (mode, base) in [
+        (IntoFolder::Auto, "project"),
+        (IntoFolder::Always, "pkg/project"),
+    ] {
+        let out = tmp.join(&format!("out-{mode:?}"));
+        let existing = out.join(base);
+        fs::create_dir_all(existing.join("sub")).unwrap();
+        fs::write(existing.join("sub/a"), b"old").unwrap();
+        fs::write(existing.join("sub/keep"), b"keep").unwrap();
+        let mut req = request(&out, mode);
+        req.overwrite = Overwrite::Overwrite;
+        let report = extract_archive(&path, &OpenOptions::default(), &req, &ctx()).unwrap();
+        assert_eq!(report.extracted, 2);
+        assert_eq!(fs::read(existing.join("sub/keep")).unwrap(), b"keep");
+        assert_eq!(fs::read(existing.join("sub/a")).unwrap(), b"new");
+        assert_eq!(fs::read(existing.join("b")).unwrap(), b"b");
+    }
+}
+
+#[test]
+fn regression_layout_never_replaces_directory_with_file() {
+    let tmp = TempDir::new("dir-type");
+    let path = tmp.join("pkg.tar");
+    write_bytes(&path, &tar_bytes(&[], &[("project/sub", b"file")]));
+    let out = tmp.join("out");
+    fs::create_dir_all(out.join("project/sub")).unwrap();
+    fs::write(out.join("project/sub/keep"), b"keep").unwrap();
+    let mut req = request(&out, IntoFolder::Auto);
+    req.overwrite = Overwrite::Overwrite;
+    assert!(extract_archive(&path, &OpenOptions::default(), &req, &ctx()).is_err());
+    assert_eq!(fs::read(out.join("project/sub/keep")).unwrap(), b"keep");
+}
+
+#[test]
+fn regression_concatenated_gzip_checks_each_member() {
+    let tmp = TempDir::new("multi");
+    let path = tmp.join("combined.gz");
+    let mut bytes = gzip(&[42; 100]);
+    bytes.extend(gzip(b"end"));
+    write_bytes(&path, &bytes);
+    let req = request(&tmp.join("out"), IntoFolder::Never);
+    let report = extract_archive(&path, &OpenOptions::default(), &req, &ctx()).unwrap();
+    assert_eq!(report.bytes_written, 103);
+    assert_eq!(
+        fs::read(req.dest_dir.join("combined")).unwrap(),
+        [&[42u8; 100][..], b"end"].concat()
+    );
+    let mut reader = open(&path, &OpenOptions::default()).unwrap();
+    assert_eq!(reader.list().unwrap()[0].size, 103);
+    bytes.pop();
+    write_bytes(&path, &bytes);
+    assert!(matches!(
+        extract_archive(&path, &OpenOptions::default(), &req, &ctx()),
+        Err(ArchiveError::Corrupt(_))
+    ));
+}
+
 fn write_bytes(path: &Path, bytes: &[u8]) {
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent).expect("parent dir");

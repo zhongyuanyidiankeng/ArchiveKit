@@ -134,6 +134,8 @@ pub struct ExtractRequest {
 /// Summary of an extraction.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ExtractReport {
+    /// Final directory selected by the layout layer, including conflict renames.
+    pub output_dir: Option<PathBuf>,
     pub extracted: u64,
     pub skipped: u64,
     pub bytes_written: u64,

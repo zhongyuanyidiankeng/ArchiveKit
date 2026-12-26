@@ -1,13 +1,13 @@
 ﻿<#
 .SYNOPSIS
-    ArchiveKit 质量门禁：五关全绿才算一个里程碑完成。
+    ArchiveKit 质量门禁：六关全绿才算一个里程碑完成。
 .DESCRIPTION
     1) cargo fmt --all --check
     2) cargo clippy --workspace --all-targets -- -D warnings
     3) cargo test --workspace
-    4) pnpm typecheck
-    5) pnpm build
-    任一关失败 -> 打印失败关名 + 原始输出 -> exit 1。
+    4) check-colors（前端零硬编码颜色门禁）
+    5) pnpm typecheck
+    6) pnpm build
 .EXAMPLE
     powershell -NoProfile -ExecutionPolicy Bypass -File scripts/check.ps1
 .EXAMPLE
@@ -41,18 +41,20 @@ function Resolve-Tool {
 
 $CargoExe = Resolve-Tool -Name 'cargo' -Fallback $null
 $PnpmExe = Resolve-Tool -Name 'pnpm' -Fallback (Join-Path $Root '.tools/pnpm.cmd')
+$PowerShellExe = Resolve-Tool -Name 'powershell' -Fallback $null
 
 $Gates = [System.Collections.Generic.List[object]]::new()
 $Gates.Add(@{ Label = 'fmt';    Dir = $Root;    Exe = $CargoExe; Args = @('fmt', '--all', '--check') })
 $Gates.Add(@{ Label = 'clippy'; Dir = $Root;    Exe = $CargoExe; Args = @('clippy', '--workspace', '--all-targets', '--', '-D', 'warnings') })
 $Gates.Add(@{ Label = 'test';   Dir = $Root;    Exe = $CargoExe; Args = @('test', '--workspace') })
 if (-not $SkipFrontend) {
+    $ColorGate = Join-Path $Root 'scripts/check-colors.ps1'
+    $Gates.Add(@{ Label = 'colors';    Dir = $Root;    Exe = $PowerShellExe; Args = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $ColorGate) })
     $Gates.Add(@{ Label = 'typecheck'; Dir = $Desktop; Exe = $PnpmExe; Args = @('run', 'typecheck') })
     $Gates.Add(@{ Label = 'build';     Dir = $Desktop; Exe = $PnpmExe; Args = @('run', 'build') })
 }
 if ($E2E) {
     # 可选闸口：真实 ac-cli 端到端往返（create -> extract -> SHA-256 比对）。
-    $PowerShellExe = Resolve-Tool -Name 'powershell' -Fallback $null
     $E2EScript = Join-Path $Root 'scripts/e2e-m2.ps1'
     $Gates.Add(@{ Label = 'e2e'; Dir = $Root; Exe = $PowerShellExe; Args = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $E2EScript) })
 }

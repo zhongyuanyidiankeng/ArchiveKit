@@ -121,7 +121,6 @@ impl ArchiveReader for SevenzReader {
         let mut done: u64 = 0;
         let mut progress = ThrottledProgress::new(|sample: Progress| (ctx.on_progress)(sample));
         let mut failure: Option<ArchiveError> = None;
-        let mut partial: Option<PathBuf> = None;
 
         let iteration = self.archive.for_each_entries_with_decision(|entry, data| {
             if ctx.cancel.load(Ordering::Relaxed) {
@@ -142,7 +141,6 @@ impl ArchiveReader for SevenzReader {
                 &mut report,
                 &mut done,
                 &mut progress,
-                &mut partial,
             );
             match outcome {
                 Ok(()) => Ok(EntryDecision::Continue),
@@ -154,10 +152,6 @@ impl ArchiveReader for SevenzReader {
         });
 
         if let Some(err) = failure {
-            // A partial file is never left behind (the ZIP reader does the same).
-            if let Some(path) = partial {
-                let _ = std::fs::remove_file(to_verbatim(&path));
-            }
             return Err(err);
         }
         iteration.map_err(|err| map_read_error(err, encrypted, password_supplied))?;
@@ -190,7 +184,6 @@ fn write_entry<F: FnMut(Progress)>(
     report: &mut ExtractReport,
     done: &mut u64,
     progress: &mut ThrottledProgress<F>,
-    partial: &mut Option<PathBuf>,
 ) -> Result<(), ArchiveError> {
     let name = normalise_path(entry.name());
     if !selected(req.entries.as_deref(), &name) {
@@ -246,41 +239,36 @@ fn write_entry<F: FnMut(Progress)>(
         req.limits.check_ratio(entry.compressed_size, entry.size)?;
     }
 
-    let verbatim = to_verbatim(&target);
-    let mut output = File::create(&verbatim).map_err(map_io)?;
-    *partial = Some(target);
-
     let mut buffer = vec![0u8; BUF_SIZE];
     let mut written: u64 = 0;
-    loop {
-        if ctx.cancel.load(Ordering::Relaxed) {
-            return Err(ArchiveError::Cancelled);
-        }
-        let read = match data.read(&mut buffer) {
-            Ok(0) => break,
-            Ok(read) => read,
-            Err(err) => {
-                return Err(map_read_io(
-                    &err,
-                    context.encrypted,
-                    context.password_supplied,
-                ))
+    crate::layout::write_entry(&to_verbatim(&target), req.overwrite, |output| {
+        loop {
+            if ctx.cancel.load(Ordering::Relaxed) {
+                return Err(ArchiveError::Cancelled);
             }
-        };
-        output.write_all(&buffer[..read]).map_err(map_io)?;
-        written += read as u64;
-        req.limits.check_entry_write(entry.size, written)?;
-        *done += read as u64;
-        progress.emit(Progress {
-            bytes_done: *done,
-            bytes_total: context.bytes_total,
-            current: Some(name.clone()),
-        });
-    }
-    output.flush().map_err(map_io)?;
-    drop(output);
-
-    *partial = None;
+            let read = match data.read(&mut buffer) {
+                Ok(0) => break,
+                Ok(read) => read,
+                Err(err) => {
+                    return Err(map_read_io(
+                        &err,
+                        context.encrypted,
+                        context.password_supplied,
+                    ))
+                }
+            };
+            output.write_all(&buffer[..read]).map_err(map_io)?;
+            written += read as u64;
+            req.limits.check_entry_write(entry.size, written)?;
+            *done += read as u64;
+            progress.emit(Progress {
+                bytes_done: *done,
+                bytes_total: context.bytes_total,
+                current: Some(name.clone()),
+            });
+        }
+        Ok(())
+    })?;
     report.extracted += 1;
     report.bytes_written += written;
     Ok(())

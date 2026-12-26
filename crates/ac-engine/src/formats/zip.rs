@@ -1,8 +1,7 @@
 //! ZIP read backend (M2a: list + extract).
 //!
 //! Verified against `zip = 9.9.0` (see `examples/api_probe.rs`):
-//! * `ZipArchive::new(BufReader<File>)`, `len()`, `by_index`, `by_index_decrypt`,
-//!   `by_index_data` (metadata without decryption).
+//! * ZipIterable preserves duplicate names in central-directory order.
 //! * Entry accessors used here: `name_raw`, `encrypted`, `size`, `compressed_size`,
 //!   `is_dir`, `is_symlink`, `last_modified` (`DateTime -> (u16, u16)`).
 //! * `ZipError::{InvalidArchive, UnsupportedArchive, InvalidPassword,
@@ -14,10 +13,10 @@ use std::fs::File;
 use std::io::{BufReader, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::Ordering;
-use std::sync::Mutex;
 
 use zip::result::ZipError;
-use zip::ZipArchive;
+use zip::unstable::read::ZipIterable;
+use zip::ZipReadOptions;
 
 use crate::encoding::FilenameDecoder;
 use crate::error::{map_io, ArchiveError};
@@ -36,9 +35,10 @@ const LOCAL_FLAGS_OFFSET: u64 = 6;
 
 /// ZIP reader borrowing a `BufReader<File>` over the archive.
 pub struct ZipReader {
-    archive: ZipArchive<BufReader<File>>,
+    archive: ZipIterable<BufReader<File>>,
     /// Separate handle used to read raw local-header flags per entry.
-    flag_file: Mutex<File>,
+    flag_file: File,
+    body: BufReader<File>,
     decoder: FilenameDecoder,
     path: PathBuf,
 }
@@ -50,10 +50,12 @@ impl ZipReader {
         let file = File::open(path).map_err(map_io)?;
         let flag_file = File::open(path).map_err(map_io)?;
         let archive =
-            ZipArchive::new(BufReader::with_capacity(BUF_SIZE, file)).map_err(map_zip_error)?;
+            ZipIterable::try_new(BufReader::with_capacity(BUF_SIZE, file), Default::default())
+                .map_err(map_zip_error)?;
         Ok(Self {
             archive,
-            flag_file: Mutex::new(flag_file),
+            flag_file,
+            body: BufReader::with_capacity(BUF_SIZE, File::open(path).map_err(map_io)?),
             decoder,
             path: path.to_path_buf(),
         })
@@ -65,18 +67,12 @@ impl ZipReader {
     }
 
     /// Raw general-purpose flags from the entry's local header (`0` on any IO error).
-    fn read_flags(&self, index: usize) -> u16 {
-        let header_start = match self.archive.by_index_data(index) {
-            Ok(entry) => entry.header_start(),
-            Err(_) => return 0,
-        };
-        let mut file = match self.flag_file.lock() {
-            Ok(file) => file,
-            Err(poisoned) => poisoned.into_inner(),
-        };
+    fn read_flags(file: &mut File, header_start: u64) -> u16 {
         let mut buf = [0u8; 2];
         if file
-            .seek(SeekFrom::Start(header_start + LOCAL_FLAGS_OFFSET))
+            .seek(SeekFrom::Start(
+                header_start.saturating_add(LOCAL_FLAGS_OFFSET),
+            ))
             .is_err()
             || file.read_exact(&mut buf).is_err()
         {
@@ -89,11 +85,12 @@ impl ZipReader {
 impl ArchiveReader for ZipReader {
     fn list(&mut self) -> Result<Vec<Entry>, ArchiveError> {
         let count = self.archive.len();
+        crate::limits::Limits::default().check_entry_count(count as u64)?;
         let mut entries = Vec::with_capacity(count.min(4096));
-        for index in 0..count {
+        for item in self.archive.files().map_err(map_zip_error)? {
+            let entry = item.map_err(map_zip_error)?;
             let (raw_name, utf8_flag, is_dir, size, packed, mtime, encrypted) = {
-                let entry = self.archive.by_index_data(index).map_err(map_zip_error)?;
-                let flags = self.read_flags(index);
+                let flags = Self::read_flags(&mut self.flag_file, entry.header_start());
                 (
                     entry.name_raw().to_vec(),
                     flags & UTF8_FLAG != 0,
@@ -126,27 +123,41 @@ impl ArchiveReader for ZipReader {
         req.limits.check_entry_count(count as u64)?;
         std::fs::create_dir_all(&req.dest_dir).map_err(map_io)?;
 
-        let known_total = self
-            .archive
-            .decompressed_size()
-            .and_then(|total| u64::try_from(total).ok());
-        if let Some(total) = known_total {
-            req.limits.ensure_disk_space(&req.dest_dir, total)?;
+        let mut bytes_total = 0u64;
+        for item in self.archive.files().map_err(map_zip_error)? {
+            if ctx.cancel.load(Ordering::Relaxed) {
+                return Err(ArchiveError::Cancelled);
+            }
+            let item = item.map_err(map_zip_error)?;
+            if !item.is_dir() && !item.is_symlink() {
+                if req.entries.is_some() {
+                    let flags = Self::read_flags(&mut self.flag_file, item.header_start());
+                    let name = normalise_path(
+                        &self
+                            .decoder
+                            .decode_name(item.name_raw(), flags & UTF8_FLAG != 0),
+                    );
+                    if !selected(req.entries.as_deref(), &name) {
+                        continue;
+                    }
+                }
+                bytes_total = bytes_total.saturating_add(item.size());
+            }
         }
-        let bytes_total = known_total.unwrap_or(0);
+        req.limits.ensure_disk_space(&req.dest_dir, bytes_total)?;
 
         let mut report = ExtractReport::default();
         let mut done: u64 = 0;
         let mut progress = ThrottledProgress::new(|sample: Progress| (ctx.on_progress)(sample));
 
-        for index in 0..count {
+        for item in self.archive.files().map_err(map_zip_error)? {
+            let entry = item.map_err(map_zip_error)?;
             if ctx.cancel.load(Ordering::Relaxed) {
                 return Err(ArchiveError::Cancelled);
             }
 
             let (name, is_dir, is_symlink, declared, packed, encrypted) = {
-                let entry = self.archive.by_index_data(index).map_err(map_zip_error)?;
-                let flags = self.read_flags(index);
+                let flags = Self::read_flags(&mut self.flag_file, entry.header_start());
                 (
                     normalise_path(
                         &self
@@ -184,17 +195,17 @@ impl ArchiveReader for ZipReader {
                 continue;
             }
 
-            if is_dir {
-                let verbatim = to_verbatim(&joined);
-                std::fs::create_dir_all(&verbatim).map_err(map_io)?;
-                continue;
-            }
-
             if has_reparse_ancestor(&req.dest_dir, &joined) {
                 report.skipped += 1;
                 report.warnings.push(format!(
                     "skipped entry {name:?}: parent is a reparse point (symlink/junction)"
                 ));
+                continue;
+            }
+
+            if is_dir {
+                let verbatim = to_verbatim(&joined);
+                std::fs::create_dir_all(&verbatim).map_err(map_io)?;
                 continue;
             }
 
@@ -223,18 +234,12 @@ impl ArchiveReader for ZipReader {
             if encrypted && password.is_none() {
                 return Err(ArchiveError::PasswordRequired);
             }
-            let mut entry = match password {
-                Some(password) => self.archive.by_index_decrypt(index, password),
-                None => self.archive.by_index(index),
-            }
-            .map_err(map_zip_error)?;
-
-            let verbatim_target = to_verbatim(&target);
-            let mut output = File::create(&verbatim_target).map_err(map_io)?;
-
+            let mut entry = entry
+                .with_reader(&mut self.body, ZipReadOptions::new().password(password))
+                .map_err(map_zip_error)?;
             let mut buffer = vec![0u8; BUF_SIZE];
             let mut written: u64 = 0;
-            let copy_result: Result<(), ArchiveError> = (|| {
+            crate::layout::write_entry(&to_verbatim(&target), req.overwrite, |output| {
                 loop {
                     if ctx.cancel.load(Ordering::Relaxed) {
                         return Err(ArchiveError::Cancelled);
@@ -256,15 +261,8 @@ impl ArchiveReader for ZipReader {
                         current: Some(name.clone()),
                     });
                 }
-                output.flush().map_err(map_io)
-            })();
-
-            if let Err(err) = copy_result {
-                drop(entry);
-                drop(output);
-                let _ = std::fs::remove_file(&verbatim_target);
-                return Err(err);
-            }
+                Ok(())
+            })?;
 
             report.extracted += 1;
             report.bytes_written += written;

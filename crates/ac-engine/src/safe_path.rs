@@ -9,7 +9,6 @@
 //! filename character is replaced, trailing dots/spaces are stripped and
 //! reserved device names (`CON`, `NUL`, `COM1`…) are prefixed with `_`.
 
-use std::ffi::OsString;
 use std::fmt;
 use std::path::{Path, PathBuf};
 
@@ -230,13 +229,37 @@ fn is_reserved_name(base: &str) -> bool {
 /// Intended for the M2 write path; idempotent and a no-op on non-Windows.
 #[cfg(windows)]
 pub fn to_verbatim(path: &Path) -> PathBuf {
-    let as_str = path.as_os_str().to_string_lossy();
-    if as_str.starts_with(r"\\?\") {
+    use std::ffi::OsString;
+    use std::path::{Component, Prefix};
+
+    // Extended paths must be absolute and use backslashes. Resolve without
+    // following symlinks or requiring the output file to exist.
+    let Ok(absolute) = std::path::absolute(path) else {
         return path.to_path_buf();
+    };
+    let mut components = absolute.components();
+    let Some(Component::Prefix(prefix)) = components.next() else {
+        return absolute;
+    };
+    match prefix.kind() {
+        Prefix::Disk(_) => {
+            let mut verbatim = OsString::from(r"\\?\");
+            verbatim.push(absolute);
+            PathBuf::from(verbatim)
+        }
+        Prefix::UNC(_, _) => {
+            use std::os::windows::ffi::{OsStrExt, OsStringExt};
+            let mut verbatim = OsString::from(r"\\?\UNC\");
+            let tail = absolute
+                .as_os_str()
+                .encode_wide()
+                .skip(2)
+                .collect::<Vec<_>>();
+            verbatim.push(OsString::from_wide(&tail));
+            PathBuf::from(verbatim)
+        }
+        _ => absolute,
     }
-    let mut verbatim = OsString::from(r"\\?\");
-    verbatim.push(as_str.as_ref());
-    PathBuf::from(verbatim)
 }
 
 /// Non-Windows fallback: return the path unchanged.

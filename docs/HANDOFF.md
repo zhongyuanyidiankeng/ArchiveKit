@@ -1,6 +1,404 @@
-﻿# HANDOFF —— 跨会话交接
+# HANDOFF —— 跨会话交接
 
-## 最新状态：M4（RAR 只读）已完成（会话 S4，2026-12-15）
+## S7c / M7-3 打包与基准（2026-12-26）
+
+**已产出可供实机验收的 0.1.0 x64 未签名安装包。M7 仍待 Win10/11 人工验收。** Windows 11 已完成两次当前用户临时安装与卸载、快捷命令和可见首帧测试。本机使用项目内的官方免安装版 7-Zip，未向系统安装 7-Zip。本次提交包含 M5、M6 和 M7 的实现及验收记录。下方各阶段的提交状态均为当时记录。
+
+### 验收证据与偏差
+
+- `target/release/bundle/nsis/ArchiveKit_0.1.0_x64-setup.exe` 为 2,584,264 字节，低于 20 MB，SHA-256 为 `7C51D9EBD83F578A34D6D0A802023794A8C4DBA21C85EF6237152900E34215B2`。安装后桌面 EXE 为 8,834,560 字节，哈希与 Release 一致。Rust 三包与 Tauri 配置版本均为 0.1.0。`node scripts/verify-m7c.mjs --installer --smoke --sevenzip .tmp/7z2606-extra/x64/7za.exe` 通过，检出 23 个前端资源和两个菜单管理参数，2 MB 冒烟测试两端六项校验通过。M7 mini、shell 的 Node 测试均通过。
+- 测试先行。缺少 NSIS 配置时 `currentUser` 断言失败，缺少基准脚本时 `--smoke` 失败。小样本重现解压到相对目录时报 Windows 错误 3。路径回归测试先重现 `\\?\out/child`，再发现 UNC 转换多出分隔符。修复后 `cargo test --offline -p ac-engine --test safe_path_table` 9/9 通过。UNC 仅验证转换，未访问网络共享。
+- 旧缓存 NSIS 3.11 无法启动。由 Tauri CLI 在 `target/.tauri` 下载并校验本地工具后打包成功。Tauri 恢复 EXE 时修改时间比安装包晚 107 ms，原时效断言失败。现仅对 EXE 放宽 2 秒，配置和钩子仍严格检查，实际安装后再比对 EXE 的 SHA-256。缺少 WebView2 时安装需联网。
+- 钩子顺序及卸载清理断言先失败，再补 `CheckIfAppIsRunning` 与 `NSIS_HOOK_POSTUNINSTALL`。普通卸载仅在安装路径匹配时清除路径与安装语言，对空父键使用 `/ifempty`，跳过升级。两次 `scripts/verify-install.ps1 -Run` 通过，第二次启用 `-Actions`，实测重复注册、注销、重启用以及卸载后 8 组菜单和 17 个上级路径。30 条命令、14 个快捷解压场景和 4 组多选压缩均通过。没有保留测试安装。
+- 正式单核测试使用相同 1 GB 夹具。三轮中位数（ArchiveKit / 7-Zip，MB/s）为 ZIP 压缩 136.93 / 28.07、ZIP 解压 579.25 / 428.75、7Z 解压 156.64 / 198.85。18/18 原文哈希一致。7-Zip 的 ZIP 小 4,253,239 字节。普通和加密 ZIP、7Z 双向读写均通过单文件测试。保留 12 月 18 日 Bandizip 历史数据，详见 [bench.md](bench.md)。
+- **启动时间未达目标**。Release 小窗三类动作各 5 次，解压到此处、同名文件夹、快速压缩 ZIP 的可见进度首帧中位数分别是 1,607、1,631、1,463 ms，0/15 在 1 秒内。建议单独定位进程启动、WebView2 初始化、前端挂载和订阅耗时，保持原有可见进度口径复测。
+- [Windows 验收清单](acceptance-win.md) 区分命令行实测和人工点击。仍需 Win10 实机与两套系统的 Explorer 展示、打开与选择目录、设置开关、取消任务、密码重试、取消卸载等。下一步优先完成这些检查，不能把 CLI 或私有 hive 结果算作人工通过。S8 的代码签名证书前提尚未确认，跳过 M7b。S9 需另行立项，未启动。
+
+### 验证过的接口
+
+- `@tauri-apps/cli` 2.13.0 本地 schema 与打包实测覆盖 `bundle.useLocalToolsDir`、`bundle.windows.nsis.installerHooks`、`installMode = currentUser`、`compression = lzma`、`webviewInstallMode.type = downloadBootstrapper`、`tauri bundle --ci --bundles nsis --config <file> --no-binary-patching`。编译通过的 crate 为 `tauri` 2.13.0、`tauri-build` 2.8.0、`tauri-utils` 2.11.0。
+- NSIS 3.13 与 `nsis_tauri_utils` 0.6.1，已核对生成的 x64 模板 `${MAINBINARYNAME}`、`${MANUPRODUCTKEY}`、`!macro CheckIfAppIsRunning executablePath productName`，实测 `NSIS_HOOK_POSTINSTALL`、`NSIS_HOOK_PREUNINSTALL`、`NSIS_HOOK_POSTUNINSTALL`，安装参数 `/S /NS /D=<dir>`，卸载 `/S`。交互取消和关闭失败分支尚待手测。
+- 7-Zip Extra 26.06 x64 的 `7za a -tzip -mx=5 -mmt=1`、`7za x -mmt=1 -y -o<dir>`、`t`、`x -so`、`-mem=AES256`、`-mhe=on` 已实测。历史对照为 Bandizip 7.38 Beta x64 的 `bz c -fmt:zip -l:5 -y` 与 `bz x -y -o:<dir>`。
+
+### S7c 文件清单
+
+| 路径 | 用途 |
+| --- | --- |
+| `apps/desktop/src-tauri/tauri.conf.json` | 设置当前用户 NSIS、LZMA、简中和英文、引导程序及钩子。 |
+| `apps/desktop/src-tauri/installer.nsh`（新增） | 安装时注册菜单，卸载先检查应用、再注销菜单和清理本次安装元数据。 |
+| `apps/desktop/src-tauri/src/tests.rs` | 补验新建空父键清理和后来写入共享父键的第三方值保留。 |
+| `crates/ac-engine/src/safe_path.rs` | 在 Windows 长路径转换前解析绝对路径，正确生成 UNC 前缀，保持 `safe_join` 校验。 |
+| `crates/ac-engine/tests/safe_path_table.rs` | 覆盖相对目录和 UNC 路径转换。 |
+| `scripts/verify-m7c.mjs`（新增） | 检查版本、资源、钩子、包体积和时效，支持 7-Zip 双向互通和冒烟测试。 |
+| `scripts/verify-install.ps1`（新增） | 当前用户安装预检、临时安装、菜单开关与卸载残留检查。 |
+| `scripts/verify-shell-actions.ps1`（新增） | 生成七种格式样本并验证安装版快捷解压和 2、15 项多选压缩。 |
+| `scripts/bench-mini.ps1`（S7a 沿用） | 本轮直接用于记录真实可见进度首帧。 |
+| `scripts/bench-codecs.ps1`（新增） | 单核运行、交替顺序、各结果校验并输出 CSV。 |
+| `docs/acceptance-win.md`（新增） | 分开记录 Win11 自动检查和 Win10/11 人工验收。 |
+| `docs/bench.md` | 记录实际体积、三轮中位数、适用条件和复测方法。 |
+| `docs/bench-codecs-20261218.csv`（新增） | 保存 18 组实际测量值。 |
+| `docs/bench-codecs-20261226.csv`（新增） | 保存与 7-Zip 同轮的 18 条正式结果。 |
+| `docs/bench-mini-20261226.csv`（新增） | 保存单次探测与 15 次正式首帧计时。 |
+| `docs/HANDOFF.md` | 记录 S7b、S7c 实现、偏差与后续验收。 |
+
+### S7c 自动门禁
+
+2026-12-26 完成真实安装与互通检查后，设置 `CARGO_NET_OFFLINE=true`，运行 `powershell -NoProfile -ExecutionPolicy Bypass -File scripts/check.ps1`。此前单独运行 `cargo test --locked --offline -p archivekit-desktop --lib shell_registry_snapshot_roundtrip` 也已通过。
+
+```text
+[1/6] fmt ... OK (6.5s)
+[2/6] clippy ... OK (5.9s)
+[3/6] test ... OK (44.4s)
+[4/6] colors ... OK (0.9s)
+[5/6] typecheck ... OK (9.4s)
+[6/6] build ... OK (9.8s)
+ALL 6 GATES PASSED (77.1s)
+```
+
+## S7b / M7-2 经典右键菜单（2026-12-18）
+
+已完成 6 种扩展名、任意文件和目录的 8 组菜单，共 30 条命令。注册和卸载在单实例插件前分流。测试使用进程私有 hive，覆盖反复注册、重装更换路径、旧实例卸载保护、第三方同名冲突和卸载后检查。`node apps/desktop/tests/m7-shell.mjs` 通过。未操作真实 HKCU。Explorer 经典静态菜单超过 15 个选择项时可能隐藏，界面提示拖入主窗口，不更改 `MultipleInvokePromptMinimum`。
+
+Windows 依赖 `winreg` 0.56.0 已通过本地源码和测试核对。`RegKey::load_app_key<N: AsRef<OsStr>>(filename: N, lock: bool) -> io::Result<RegKey>` 用于临时 hive。`create_subkey<P: AsRef<OsStr>>(&self, path: P) -> io::Result<(RegKey, RegDisposition)>` 区分新建与已有键，`delete_subkey_all<P: AsRef<OsStr>>(&self, path: P) -> io::Result<()>` 只清理应用所有的菜单根。当前设置通过现有契约的 `setShellMenu(enabled: boolean): Promise<void>` 切换，刷新时读取实际注册状态。
+
+### S7b 文件清单
+
+| 路径 | 用途 |
+| --- | --- |
+| `Cargo.lock` | 锁定 Windows 注册表依赖。 |
+| `apps/desktop/src-tauri/Cargo.toml` | 仅 Windows 目标启用 winreg。 |
+| `apps/desktop/src-tauri/src/shell_integration.rs`（新增） | 菜单定义、所有权、注册、回滚和卸载。 |
+| `apps/desktop/src-tauri/src/lib.rs` | 在单实例启动前处理两个安装命令，注册菜单开关 IPC。 |
+| `apps/desktop/src-tauri/src/commands.rs` | 读取与切换菜单的实际注册状态。 |
+| `apps/desktop/src-tauri/src/launch.rs` | 解析右键参数和快速 7Z 操作。 |
+| `apps/desktop/src-tauri/src/mini.rs` | 按 ZIP、7Z 分开收集 400 ms 内的多选请求。 |
+| `apps/desktop/src-tauri/src/tests.rs` | 临时 hive 生命周期与快速多选分组测试。 |
+| `apps/desktop/src/lib/shell.ts`（新增） | 分派打开归档、选目录解压和添加到压缩包。 |
+| `apps/desktop/src/App.vue` | 连接主窗口启动事件、选择器、任务和压缩面板。 |
+| `apps/desktop/src/views/Settings.vue` | 在菜单操作成功后更新开关，失败时显示错误。 |
+| `apps/desktop/src/i18n/zh-CN.ts` | 添加中文多选上限提示。 |
+| `apps/desktop/src/i18n/en.ts` | 添加英文多选上限提示。 |
+| `apps/desktop/tests/m7-shell.mjs`（新增） | 覆盖主窗口分派、目录选择取消与多文件请求。 |
+
+### S7b 自动门禁
+
+```text
+[1/6] fmt ... OK (0.7s)
+[2/6] clippy ... OK (4.6s)
+[3/6] test ... OK (181.0s)
+[4/6] colors ... OK (1.2s)
+[5/6] typecheck ... OK (9.6s)
+[6/6] build ... OK (8.1s)
+ALL 6 GATES PASSED (205.3s)
+```
+
+## S7a / M7-1 快速任务与进度小窗（2026-12-18）
+
+右键参数抢跑、独立迷你窗口、进度 attach 和密码重试已实现。脚本已准备好。真实 Windows 桌面可见首帧基准没有运行，所以 S7a 的“通常一秒内”性能 DoD 尚未验收。没有运行安装器、注册表操作或 GUI 脚本。
+
+### 验收证据
+
+离线工作区根目录执行 `powershell -NoProfile -ExecutionPolicy Bypass -File scripts/check.ps1` 原文如下。
+
+```text
+[1/6] fmt ... OK (1.9s)
+[2/6] clippy ... OK (28.9s)
+[3/6] test ... OK (174.7s)
+[4/6] colors ... OK (1.1s)
+[5/6] typecheck ... OK (9.7s)
+[6/6] build ... OK (29.5s)
+ALL 6 GATES PASSED (246.0s)
+```
+
+- `cargo test --offline -p archivekit-desktop --lib` 10/10 通过，覆盖参数分类、窗口配置、只建迷你窗口、实际 Tauri IPC attach、无头快速压缩与多选聚合、目录解压、事件重放、加密归档密码错误和重试，以及已取消批次隔离。
+- 新取消测试先失败，复现了一个取消任务后的 400 ms 多选窗口内，新文件仍可能并入取消批次。修复后该项通过。批次在压缩线程开始后短暂收集后续实例参数，任务已取消或收集封口则新选择另开任务。
+- `node apps/desktop/tests/m7-mini.mjs` 与 `node apps/desktop/tests/m5-bridge.mjs` 都通过。M6a 与 M6b 回归脚本通过。
+- `scripts/bench-mini.ps1 -PrepareOnly` 通过，生成不可压缩 4 MiB 样本并以 .NET ZIP 重新读取核对 SHA-256，未启动进程窗口。
+- `cargo build --locked --offline -p archivekit-desktop --features tauri/custom-protocol` 通过，EXE 为 19,996,160 bytes。确认包含本轮 Vite 构建的 `MiniProgress-BkiWV9H1.js`。
+
+### M7-1 文件清单
+
+| 文件 | 用途 |
+| --- | --- |
+| `apps/desktop/src-tauri/tauri.conf.json` | 启动时不自动创建主窗或小窗，声明 420×180 小窗路由。 |
+| `apps/desktop/src-tauri/capabilities/default.json` | 说明主窗口事件权限的用途，小窗使用应用命令和 Channel，未扩大权限。 |
+| `apps/desktop/src-tauri/src/lib.rs` | 冷启动分发参数、先启动任务、按需构建窗口，单实例回调异步派发。 |
+| `apps/desktop/src-tauri/src/mini.rs`（新增） | 独立任务快照、重放、目录解压、压缩多选合并、密码重试和关闭约束。 |
+| `apps/desktop/src-tauri/src/launch.rs` | 标识快速启动请求。 |
+| `apps/desktop/src-tauri/src/commands.rs` | 按窗口标签选择任务通道，提取共用压缩函数。 |
+| `apps/desktop/src-tauri/src/tasks.rs` | 在 400 ms 合并间隔检查任务是否取消，分离已取消压缩批次。 |
+| `apps/desktop/src-tauri/src/dto.rs` | 供小窗重放匹配任务 ID，并允许克隆解压重试参数。 |
+| `apps/desktop/src-tauri/src/tests.rs` | 冷启动分流、布局、密码重试与取消回归。 |
+| `apps/desktop/src/api/contract.ts` | 为前后端契约补上 M7 小窗命令。 |
+| `apps/desktop/src/api/mock.ts` | 实现浏览器模式兼容方法，并导出自动关闭时间常量。 |
+| `apps/desktop/src/api/tauri.ts` | 通过 invoke 实现 M7 小窗命令。 |
+| `apps/desktop/src/lib/mini.ts`（新增） | 定义自动关闭条件及两秒常量。 |
+| `apps/desktop/src/main.ts` | 挂载前等设置加载和路由 ready，避免首帧 race。 |
+| `apps/desktop/src/stores/tasks.ts` | 小窗始终选活动任务，兼顾排队和错误状态。 |
+| `apps/desktop/src/views/MiniProgress.vue` | attach 快速任务，处理进度、密码重试、取消、清理和按需自动关闭。 |
+| `apps/desktop/tests/m7-mini.mjs`（新增） | 验证小窗配置、IPC 命令、通道及自动关闭条件。 |
+| `scripts/verify-m6b.ps1` | 更新 MiniProgress 检查以支持真实 IPC 后端。 |
+| `scripts/bench-mini.ps1`（新增） | 提供独立样本、3 种快速任务与多轮可见首帧基准。 |
+| `docs/bench.md`（新增） | 记录未能实际测量的边界和复测说明。 |
+| `docs/HANDOFF.md` | 记录 M7-1 结果及未完成实机基准。 |
+
+### 已核对 API 与未验收项
+
+- Tauri 2.13.0 的 `WindowConfig.create = false`、`WebviewWindowBuilder::from_config(&manager, &config)?.build()`、`WindowEvent::CloseRequested` 的 `prevent_close()`，以及 `on_window_event`。tauri-plugin-single-instance 2.5.5 的回调为 `FnMut(&AppHandle<R>, Vec<String>, String)`，通过 `tauri::async_runtime::spawn_blocking` 调度构窗。@tauri-apps/api 2.13.0 使用 `new Channel<TaskEvent>(listener)` 和 `invoke<T>(cmd, args)`。
+- 小窗用 Rust 为基准运行时设置仅诊断标题。浏览器渲染时等待两次 `requestAnimationFrame`，用脚本轮询可见窗口句柄。可视化有真实窗口，必须在可交互桌面运行 `scripts/bench-mini.ps1 -Action extract-here -Runs 5`，再运行 `extract-folder` 和 `compress-quick`。目标一秒通常达成尚无样本，不能据调试模式或无头测试推定。
+- 自动关闭由真实设置值控制，仅所有小窗任务均成功完成时等待 2 秒关闭。失败、取消和待密码任务会留窗。处理短于首帧的任务时，以成功终态作为已有进度任务可渲染的信号。
+- 本次使用 §3 依赖集已有的 `tauri` 与现有 Win32 runtime，没有新增依赖。普通实例可显示主窗口，快速请求只显示小窗。`--compress-quick` 默认压缩为 ZIP，多选在任务运行时合并，目标名取首个文件名。
+- M7-2 尚未涉及，未加注册表代码。Windows 经典菜单的 Explorer 15 文件限制说明仍留给 S7b。
+
+## S6 / M5 主窗口接入引擎（2026-12-18）
+
+M5 代码、自动化测试、桌面调试版构建通过。真实 WebView2 主窗口的交互验收仍待完成。未提交，M6a/b/c 的工作区文件仍在，交接时要包括新增文件。
+
+### 验收证据
+
+在工作区根目录设置 `$env:CARGO_NET_OFFLINE='true'` 后执行 `powershell -NoProfile -ExecutionPolicy Bypass -File scripts/check.ps1`，最终输出原文如下。
+
+```text
+[1/6] fmt ... OK (2.4s)
+[2/6] clippy ... OK (77.4s)
+[3/6] test ... OK (256.9s)
+[4/6] colors ... OK (1.1s)
+[5/6] typecheck ... OK (26.2s)
+[6/6] build ... OK (36.7s)
+ALL 6 GATES PASSED (400.7s)
+```
+
+- `cargo test --offline -p archivekit-desktop --lib` 6 项全部通过。覆盖 DTO 快照、参数合并、排队和运行中取消、panic 隔离、64 条事件重放、配置两次写入后读取、ZIP 同名保护及实际解压目录。先复现了同名 ZIP 被替换，修复后原文件逐字节不变，新文件保存为 `sample (1).zip`。
+- `ipc_encrypted_zip_roundtrip` 使用 Tauri MockRuntime 和真实命令处理器，经 IPC 创建加密 ZIP、列出中文文件、验证错误密码事件、正确密码解压及内容一致。验证了 queued、started、progress 和终态。未创建真实窗口。
+- `node apps/desktop/tests/m5-bridge.mjs` 输出 `M5 BRIDGE PASSED`。用模拟 IPC 检查前端 Channel、取消、参数、重名条目和盘符根目录。该脚本与 M6 逻辑脚本一样使用本机 Node 26 直接加载 TS，独立于六关。
+- `scripts/verify-m6a.ps1` 与 `scripts/verify-m6b.ps1` 分别输出 `M6a VERIFY PASSED`、`M6b VERIFY PASSED`。独立临时目录执行 `scripts/e2e-m2.ps1 -Work …` 输出 `E2E M2: PASS (7 checks)`，包括 ZIP/TAR/TAR.GZ 的 SHA-256 对比、GZ 往返、布局和基准测试。
+- `cargo build --offline --locked -p archivekit-desktop --features tauri/custom-protocol` 通过。调试产物 `target/debug/archivekit-desktop.exe` 中已核对包含本轮的前端入口资源名。普通 cargo dev 构建会重新使用 devUrl。
+
+### ADR 与下游注意点
+
+- v1 保留 §6 的字段和既有 7z 可选项 `solid`。新增统一 `Backend` 接口、异步任务句柄与启动参数返回值。Tauri 下默认真实后端，显式 `VITE_USE_MOCK=true` 或普通浏览器使用模拟后端。原生设置在挂载前读一次，保存串行化，JSON 复用 Tauri IPC 序列化，不引入额外 JSON 依赖。
+- 桌面压缩遇同名文件自动编号，包含输出与某个输入同名的情况。引擎先写同目录临时包，再用 `create_new` 占用可用名称并重命名，最终路径随 done 发送。CLI 原有压缩策略未改。解压结果优先用布局层选出的目录，直解或未生成目录时回退到目标目录。
+- 本机没有 7-Zip。此前 Bandizip 7.38 双向验证及范围见下节，未跑 `7z.exe`。按用户偏好跳过需审批的图形界面操作。未复跑 M6c 浏览器截图，未做真实 WebView2 主窗口打开 ZIP、解压全部、查看进度和耗时、创建压缩包、重启验证设置，以及原生拖放、选择器、单实例窗口聚焦手测。
+- M5 只解析和转发启动请求，压缩请求在 400 ms 内同类合并。S7a 再接静默启动和 MiniProgress 的 attach 及关闭操作。M7 前 shell 开关原生禁用，命令返回 UnsupportedMethod。未改注册表，未打 NSIS。
+
+### M5 文件清单
+
+| 文件 | 用途 |
+| --- | --- |
+| `Cargo.lock` | 记录桌面包对已有 ac-engine 和 serde 的引用。 |
+| `apps/desktop/src-tauri/Cargo.toml` | 启用引擎、serde derive 和测试用 Tauri test feature。 |
+| `apps/desktop/src-tauri/capabilities/default.json` | 仅允许前端注册和取消事件监听。 |
+| `apps/desktop/src-tauri/src/lib.rs` | 注册命令、共享状态与单实例转发。 |
+| `apps/desktop/src-tauri/src/commands.rs`（新增） | 对接九个约定命令、路径识别、原生选择器与打开目录。 |
+| `apps/desktop/src-tauri/src/dto.rs`（新增） | 定义 IPC 字段、事件与错误。 |
+| `apps/desktop/src-tauri/src/tasks.rs`（新增） | 实现串行队列、独立任务线程、取消、速度及事件重放。 |
+| `apps/desktop/src-tauri/src/settings.rs`（新增） | 默认配置和同目录原子替换。 |
+| `apps/desktop/src-tauri/src/launch.rs`（新增） | 解析参数和合并压缩请求。 |
+| `apps/desktop/src-tauri/src/tests.rs`（新增） | 桌面后端及 IPC 集成测试。 |
+| `crates/ac-engine/src/lib.rs` | 为 ExtractReport 补充可选的最终目录。 |
+| `crates/ac-engine/src/layout.rs` | 记录自动布局、重命名或合并后的目录。 |
+| `apps/desktop/tests/m5-bridge.mjs`（新增） | 验证前端桥接和路径行为。 |
+| `apps/desktop/tsconfig.json` | 支持与 Node 测试共用显式 .ts 导入。 |
+| `apps/desktop/src/api/contract.ts` | 固定两套后端共用的 TS 签名。 |
+| `apps/desktop/src/api/index.ts`（新增） | 选择运行时后端和映射错误。 |
+| `apps/desktop/src/api/mock.ts` | 适配模拟后端并保留历史测试入口。 |
+| `apps/desktop/src/api/tauri.ts` | 通过 invoke 与 Channel 调用 Rust。 |
+| `apps/desktop/src/main.ts` | 挂载前加载配置。 |
+| `apps/desktop/src/App.vue` | 接收拖放和单实例启动事件。 |
+| `apps/desktop/src/lib/format.ts` | 统一路径建议、盘符根目录和扩展名。 |
+| `apps/desktop/src/lib/archive-logic.ts` | 保留同名文件行。 |
+| `apps/desktop/src/stores/archive.ts` | 打开归档、切换编码和密码重试。 |
+| `apps/desktop/src/stores/settings.ts` | 读取配置并串行保存快照。 |
+| `apps/desktop/src/stores/tasks.ts` | 消费任务事件并处理取消、耗时、重试和打开目录。 |
+| `apps/desktop/src/views/Home.vue` | 原生文件选择和内容识别。 |
+| `apps/desktop/src/views/Archive.vue` | 解压、密码输入及重名行展示。 |
+| `apps/desktop/src/views/Settings.vue` | 选择目录并禁用未实现的原生菜单开关。 |
+| `apps/desktop/src/views/Tasks.vue` | 连接密码重试和打开目录。 |
+| `apps/desktop/src/components/CompressDrawer.vue` | 选择输入、建议目标并提交压缩。 |
+| `apps/desktop/src/components/TaskCard.vue` | 展示耗时和密码重试。 |
+| `apps/desktop/src/i18n/zh-CN.ts` | 补中文任务文案。 |
+| `apps/desktop/src/i18n/en.ts` | 补对应英文键。 |
+| `scripts/verify-m6b.ps1` | 检查共用后端与路径函数，保留模拟逻辑测试。 |
+| `docs/HANDOFF.md` | 记录验收证据与后续范围。 |
+
+### 已核对的外部 API
+
+- tauri 2.13.0 的 `Channel<T>::send(&self, data: T)`、`IpcResponse::body`、`InvokeResponseBody::deserialize`、`test::mock_builder()`、`test::get_ipc_response(&webview, InvokeRequest)` 和 `Builder::channel_interceptor`。构建使用 `custom-protocol`，测试单独启用 `test`。
+- tauri-plugin-single-instance 2.5.5 的 `init` 回调签名为 `FnMut(&AppHandle<R>, Vec<String>, String)`。tauri-plugin-dialog 2.9.0 提供 `blocking_pick_files(self) -> Option<Vec<FilePath>>`、`blocking_pick_folder(self) -> Option<FilePath>`。tauri-plugin-opener 2.7.3 提供 `open_path(&self, path: impl Into<String>, with: Option<impl Into<String>>)` 与 `reveal_item_in_dir<P: AsRef<Path>>(&self, p: P)`。
+- @tauri-apps/api 2.13.0 的 `invoke<T>(cmd: string, args?: InvokeArgs, options?: InvokeOptions): Promise<T>`、`new Channel<T>(onmessage?)`、`isTauri(): boolean`、`getCurrentWebview().onDragDropEvent`。serde 1.0.230 使用 `derive` 与 camelCase 字段映射。
+
+## S5c / M6c 与审查修复（2026-12-16）
+
+- M1 至 M4 已在 6825a9c、f72a85f 提交。M6a/b/c 前端在工作区。M6c 的 Chrome 验收见 `docs/ui/m6c-report.json` 和 10 张截图，记录 720×480 无横向滚动、10 万项滚动 55.7 fps、DrawFrame 56 fps、issueCount 0。此处引用已有报告。新一轮检查发现 Dialog 和 Drawer 的可空 model 不能传入 useEscapeClose，已显式默认 false。
+- `crates/ac-engine/tests/{tar_read,zip_read}.rs` 新增 5 个先失败后通过的回归测试。`src/layout.rs` 改为按文件合并同名目录，预先拒绝文件与目录冲突，保留目录中其他文件。覆盖已有文件用同目录临时文件替换，取消时保留原内容。此操作只保证逐文件替换，整个目录没有事务回滚。
+- `src/formats/{zip,tar,gz,sevenz}.rs` 复用写入逻辑。已用锁定的 zip 9.9.0 源码和编译用例确认 `zip::unstable::read::ZipIterable::try_new(reader, config)`、`files()` 和 `ZipFileEntry::with_reader(&mut reader, ZipReadOptions)`，保留 ZIP 重名条目和中央目录顺序。GZ 的最后一个 ISIZE 只对应最后一段，列表以流式解码统计总大小，因此大文件列出时也有解码成本。解压按成员校验并检查压缩比和磁盘余量。
+- 本机无 7-Zip。审查中以 Bandizip 7.38 双向抽测加密 ZIP 和加密文件名 7Z 通过，解出样本 SHA-256 一致。此前脚本的其他结果见各阶段记录。未运行 7z.exe 或新一轮资源管理器手测。
+- `scripts/check.ps1` 首轮在第 5 关两个 TS2345 失败。修复后离线实跑原文如下。
+
+```text
+[1/6] fmt ... OK (2.3s)
+[2/6] clippy ... OK (46.1s)
+[3/6] test ... OK (138.5s)
+[4/6] colors ... OK (2.3s)
+[5/6] typecheck ... OK (28.2s)
+[6/6] build ... OK (36.2s)
+ALL 6 GATES PASSED (253.6s)
+```
+
+## 历史状态：M6b（四个主页面 + store + i18n）已完成（会话 S5b，2026-12-15）
+
+- 范围纪律：只做 M6b（M6 的第 2/3 步），做完即停。**M6c 验收打磨、M5 后端、`contract.ts`、`src-tauri/` 未动。**
+- 验收结论：
+  - `scripts/check.ps1` **六关全绿**（fmt / clippy / test / colors / typecheck / build，原文见下）。
+  - `scripts/verify-m6b.ps1` → `M6b VERIFY PASSED`；`scripts/verify-m6b-logic.mjs` → `M6b LOGIC PASSED`。
+  - `scripts/verify-m6a.ps1` 回归 → `M6a VERIFY PASSED`（`THEME LOGIC PASSED` + `COLOR GATE PASSED (26 files scanned)`）。
+  - 测试先行证据：实现前先跑 `scripts/verify-m6b.ps1` → `M6b VERIFY FAILED: 86 issue(s)`（exit 1），逻辑单测因缺 `lib/magic.ts` 等模块 `ERR_MODULE_NOT_FOUND`；随后落实现。
+- 交付内容：
+  - hash 路由（home / archive / tasks / settings / mini，`/mini` 带 `meta.standalone`）；App 为 56px 图标导航栏（lucide 图标 + Tooltip），standalone 时只渲染 `RouterView`。
+  - Pinia stores：`archive`（打开/编码切换/目录面包屑/搜索应用/10 万条目 `markRaw` 防深层响应式）、`tasks`（TaskEvent → TaskItem、进度/取消/失败/需密码/openFolder）、`settings`（全部 Settings 字段、mock 加载保存防抖、最近 8 条、保留 M6a 主题 localStorage）。
+  - 四个主页面 + MiniProgress（420×180）+ 新建压缩 Drawer（420px，Chips 超 6 个折叠 `+N`，7Z 密码联动“加密文件名”）+ 共享 TaskCard。
+  - i18n：`zh-CN` 全量、`en` 同键骨骼；模板零硬编码中文（逻辑单测扫描 `<template>`）。
+  - `api/mock.ts`：延迟、10 万条目确定性生成器、进度/取消/失败/需密码/压缩模拟、设置持久化、最近列表、目录/文件选择、错误注入。
+- 本会话改动文件：
+  - 新增：`apps/desktop/src/lib/magic.ts`（魔数识别 zip/7z/rar/tar/gz/tar.gz）、`lib/format.ts`（字节/时长/路径/格式键）、`lib/debounce.ts`（150ms 防抖）、`lib/archive-logic.ts`（目录索引/搜索/面包屑/乱码启发式）、`components/ui/Popover.vue`、`components/TaskCard.vue`、`components/CompressDrawer.vue`、`scripts/verify-m6b.ps1`、`scripts/verify-m6b-logic.mjs`。
+  - 修改：`apps/desktop/src/api/mock.ts`（替换占位 shell 为完整 mock）、`stores/archive.ts`、`stores/tasks.ts`、`stores/settings.ts`、`views/{Home,Archive,Tasks,Settings,MiniProgress}.vue`、`App.vue`、`main.ts`（`/mini` meta）、`i18n/{zh-CN,en}.ts`、`components/ui/index.ts`（导出 Popover）、`docs/HANDOFF.md`。
+- 已验证外部 API（本会话实际使用版本）：
+  - `@tanstack/vue-virtual@3.13.58`（依赖 `@tanstack/virtual-core@3.19.17`）：`useVirtualizer<TScrollElement, TItemElement>(options: MaybeRef<PartialKeys<VirtualizerOptions,...>>): Ref<Virtualizer<...>>`；options 用 `count` / `getScrollElement` / `estimateSize` / `overscan` / `getItemKey`；实例方法 `getVirtualItems(): VirtualItem[]`（`{ key, index, start, size }`，`key` 类型含 `bigint`，模板 `:key` 需 `String(item.key)`）、`getTotalSize(): number`、`scrollToOffset(0)`。
+  - `reka-ui@2.12.0`：Popover 导出 `PopoverRoot` / `PopoverTrigger` / `PopoverPortal` / `PopoverContent`；`PopoverContent` 接受 `side` / `align` / `side-offset` / `align-offset` / `collision-padding`；`PopoverRoot` 支持 `v-model:open`。
+  - `vue-i18n@11.4.27`：`useI18n()` 返回 `t` / `te` / `locale`（可写 ref）；`createI18n({ legacy: false, locale, fallbackLocale, messages })`。
+  - `pinia@4.1.0`：`defineStore(id, options)` + getter 内 `this` 访问其他 getter；`markRaw`（vue 3.5.47）用于 10 万条目。
+  - `vue-router@5.6.1`：`createWebHashHistory()`、`meta: { standalone: true }`、`useRoute().query`、`router.push({ name })`。
+  - `lucide-vue-next@1.0.0`：使用（均确认存在）`Home`/`ListTodo`/`Settings`/`Package`/`UploadCloud`/`ChevronRight`/`ArrowLeft`/`CircleAlert`/`Download`/`FileArchive`/`FileText`/`Folder`/`Lock`/`LoaderCircle`/`Search`/`TriangleAlert`/`X`/`FolderOpen`/`Trash2`。
+- 偏差 / 需下游知道：
+  1. **新增 `components/ui/Popover.vue`**：M6a 的 15 个组件清单无 Popover，但 M6b §8.2 要求“解压全部”轻量 Popover；用已锁定的 `reka-ui` 封装，无新增依赖（§3 白名单内）。
+  2. **mock 触发约定**：路径含 `100k` → 10 万条目；含 `gbk` / `legacy` / `旧资料` → 乱码演示（`filenameEncoding: 'gbk'` 恢复中文）；含 `corrupt` → `Corrupt` 错误；全局可用 `configureMock({ latencyMs, entryCount, archiveError, taskScenario, taskErrorCode, taskIntervalMs, taskSteps })` 注入延迟/错误/进度；`resetMock()` 复位。默认最近列表 6 条（含 100k 与旧资料演示）。
+  3. `closeMiniWindowMock()` / `openFolderMock()` 是 mock 空实现；MiniProgress 仅做 420×180 视图，真实窗口创建与 `attach_active_task` 属 M7；M5 用 Tauri bridge 替换 mock 函数（views/stores 直接 import 自 `api/mock.ts`）。
+  4. Mock `TaskEvent` 与 `contract.ts` 完全一致（queued/started/progress/needPassword/done/failed/cancelled）；需要密码/失败状态在 TaskCard 展示，MiniProgress 仅 `done` + `autoCloseMini` 时用 `MINI_AUTO_CLOSE_MS=2000` 触发关闭。
+  5. 设置保存为 150ms 防抖后调 `saveSettingsMock`（内存 + localStorage）；主题仍以 M6a 的 localStorage `archivekit.theme` 为准，加载 mock 设置时保留当前主题。
+- 下会话提醒（M6c）：
+  - `verify-m6a.ps1` 仍会扫描所有 `.vue/.css` 中的 `\d+ms`：只允许 **150–200ms**（如 `150ms`/`160ms`），注释里也别写 `0ms`/`120ms`/`300ms`。
+  - `verify-m6b-logic.mjs` 会检查：`<template>` 不得出现硬编码中文、`en` 与 `zh-CN` 键集合完全一致、非 `components/ui/` 不得直接 import `reka-ui`。M6c 改动请保持。
+  - 虚拟滚动用 `@tanstack/vue-virtual` 已接通（行高 36px）；10 万条目实测：`openArchiveMock` ~141ms、`buildArchiveIndex` ~266ms、搜索 ~21ms（Node 26 实测，供 M6c 对照）。
+  - 本沙箱跑 `check.ps1` 时**不要**把 `CARGO_HOME` 指到 `.tools/cargo-home`（当前为空，会报 `no matching package named dunce`）；保留默认 `CARGO_HOME=D:\software\rust\cargo` 并设 `CARGO_NET_OFFLINE=true` 即可。
+  - PowerShell 5.1 里 `$home` 是只读自动变量，脚本/命令里别用 `$home` 作变量名。
+- M6b 验收输出（原文）：
+
+```
+[colors] COLOR GATE PASSED (26 files scanned)
+[logic] M6b LOGIC PASSED
+M6b VERIFY PASSED
+```
+
+- `scripts/check.ps1` 实际输出（原文，2026-12-15，`CARGO_NET_OFFLINE=true`）：
+
+```
+[1/6] fmt ... OK (11.0s)
+[2/6] clippy ... OK (42.3s)
+[3/6] test ... OK (148.4s)
+[4/6] colors ... OK (1.1s)
+[5/6] typecheck ... OK (12.7s)
+[6/6] build ... OK (13.9s)
+ALL 6 GATES PASSED (229.5s)
+```
+## 历史状态：M6a（UI 组件库 + tokens + 主题）已完成（会话 S5a，2026-12-15）
+
+- 范围纪律：只做 M6a（M6 的第 1/3 步），做完即停。**M6b/M6c 页面、M5 后端、`contract.ts` 未动。**
+- 验收结论：
+  - `scripts/check.ps1` **六关全绿**（fmt / clippy / test / colors / typecheck / build，原文见下）。
+  - `scripts/verify-m6a.ps1` → `M6a VERIFY PASSED`；`scripts/verify-m6a-theme.mjs` → `THEME LOGIC PASSED`。
+  - `scripts/check-colors.ps1`：真实源码 `COLOR GATE PASSED (23 files scanned)`；负样例（`#abc` / `rgb(` / `hsl(` / `linear-gradient`）被拦截（exit 1）。
+  - 测试先行证据：实现前先跑 `scripts/verify-m6a.ps1` → `M6a VERIFY FAILED: 26 issue(s)`（exit 1），再落实现。
+- 主题：`data-theme="light|dark"`，`system` 跟随 `prefers-color-scheme`（matchMedia + 监听清理），偏好存 settings store（并写 localStorage `archivekit.theme`）。
+- 依赖：**未新增任何依赖**；仅用 §3 已有的 `reka-ui@2.12.0`、`lucide-vue-next@1.0.0`、`vue@3.5.47`。
+
+### 本会话改动文件
+
+- `apps/desktop/src/styles/tokens.css`（核对，未改动）：已是 §8.1 原样（light/dark 两套 token，唯一允许出现色值的文件）。
+- `apps/desktop/src/styles/base.css`（修改）：reset、`font-variant-numeric: tabular-nums`、`[data-theme]` color-scheme、`::selection`、`@keyframes ak-*` 与 `.ak-motion`（150–200ms，仅 opacity/transform）、prefers-reduced-motion。
+- `apps/desktop/src/components/ui/Button.vue`（新增）：Button（primary/secondary/ghost/danger、sm/md、loading、block）。
+- `apps/desktop/src/components/ui/IconButton.vue`（新增）：IconButton（必填 label → aria-label + Tooltip，ghost/secondary、sm/md）。
+- `apps/desktop/src/components/ui/Input.vue`（新增）：Input（`defineModel<string>`，prefix/suffix slot、invalid/disabled）。
+- `apps/desktop/src/components/ui/Dialog.vue`（新增）：基于 reka-ui Dialog（v-model:open，title/description/footer/trigger slot，内置关闭 IconButton）。
+- `apps/desktop/src/components/ui/Drawer.vue`（新增）：基于 reka-ui Drawer（默认右侧 420px，可 side/width，v-model:open）。
+- `apps/desktop/src/components/ui/Progress.vue`（新增）：基于 reka-ui Progress（value 可为 null，max 默认 100，showValue，transform scaleX）。
+- `apps/desktop/src/components/ui/Toast.vue`（新增）：ToastProvider 外壳（接全局 `toastManager`）。
+- `apps/desktop/src/components/ui/ToastStack.vue`（新增）：ToastProvider 内部子组件，`useToastManager<ToastData>()` 渲染 ToastRoot/Title/Description + IconButton 关闭。
+- `apps/desktop/src/components/ui/SegmentedControl.vue`（新增）：基于 reka-ui ToggleGroup（single，options）。
+- `apps/desktop/src/components/ui/Chip.vue`（新增）：Chip（neutral/accent、closable、removeLabel）。
+- `apps/desktop/src/components/ui/Switch.vue`（新增）：基于 reka-ui Switch（v-model boolean、label slot）。
+- `apps/desktop/src/components/ui/Badge.vue`（新增）：Badge（neutral/accent/success/warning/danger、sm/md）。
+- `apps/desktop/src/components/ui/ScrollArea.vue`（新增）：基于 reka-ui ScrollArea（vertical/horizontal/both，type/scrollHideDelay）。
+- `apps/desktop/src/components/ui/EmptyState.vue`（新增）：EmptyState（title/description/icon slot/action slot，默认 Inbox 图标）。
+- `apps/desktop/src/components/ui/Tooltip.vue`（新增）：基于 reka-ui Tooltip（自带 TooltipProvider；默认 slot 为单根触发器）。
+- `apps/desktop/src/components/ui/ContextMenu.vue`（新增）：基于 reka-ui ContextMenu（items: ContextMenuItemDef[]，emit select(key)）。
+- `apps/desktop/src/components/ui/toast.ts`（新增）：`createToastManager<ToastData>()` 全局 `toastManager` + `toast({ title, description, tone, duration })`。
+- `apps/desktop/src/components/ui/types.ts`（新增）：`SegmentedOption`、`ContextMenuItemDef`。
+- `apps/desktop/src/components/ui/index.ts`（新增）：15 个组件 + toast 服务的 barrel 导出。
+- `apps/desktop/src/components/ui/.gitkeep`（删除）：组件目录已落文件。
+- `apps/desktop/src/theme.ts`（新增）：主题纯逻辑 `resolveTheme` / `isThemePreference` / `applyTheme` / `readStoredTheme` / `writeStoredTheme`（无 Vue/DOM 依赖，Node 可直测）。
+- `apps/desktop/src/composables/useTheme.ts`（新增）：matchMedia(`prefers-color-scheme: dark`) 监听 + `onScopeDispose` 清理、watchEffect 应用 `data-theme`、返回 preference/resolved/setTheme。
+- `apps/desktop/src/stores/settings.ts`（修改）：新增 `restoreTheme()` / `setTheme()`（写 localStorage `archivekit.theme`，M5 接 Rust settings 后覆盖）与 `theme` getter。
+- `apps/desktop/src/main.ts`（修改）：挂载前 `restoreTheme()` 并按系统深浅色应用初始 `data-theme`，避免首屏闪烁。
+- `apps/desktop/src/App.vue`（修改）：接入 `useTheme()`；挂载全局 `<Toast />`；导航过渡 `color` → `opacity`（满足仅 opacity/transform 约束）。
+- `scripts/check-colors.ps1`（新增，UTF-8 BOM）：颜色门禁；扫 `apps/desktop/src/**/*.{vue,css}`（排除 `styles/tokens.css`），命中 hex/rgb/hsl/linear-gradient 即 exit 1；`-SourceRoot` 供负样例自测。
+- `scripts/check.ps1`（修改，UTF-8 BOM）：五关 → 六关，新增 `colors` 闸口（`-SkipFrontend` 时跳过 colors/typecheck/build）。
+- `scripts/verify-m6a.ps1`（新增，UTF-8 BOM）：M6a 验收（tokens/base/15 组件/主题/颜色门禁正负样例）。
+- `scripts/verify-m6a-theme.mjs`（新增）：主题纯函数 Node 单测（直接 import `.ts`，Node 26 原生类型剥离）。
+- `docs/HANDOFF.md`（修改）：本文件。
+
+### 本会话已验证的外部 API
+
+| 包 / 版本 | 真实导出 / 签名 / 行为 |
+|:--|:--|
+| `reka-ui@2.12.0` Dialog | `DialogRoot`（`open` / `v-model:open`）、`DialogTrigger`（`as-child`）、`DialogPortal`、`DialogOverlay`、`DialogContent`、`DialogTitle`（必需，否则 a11y 警告）、`DialogDescription`、`DialogClose` |
+| `reka-ui@2.12.0` Drawer | `DrawerRoot`（`open` / `modal` 默认 true；`update:open` 签名为 `(value, details)`）、`DrawerTrigger`（`as-child`）、`DrawerPortal`、`DrawerOverlay`、`DrawerContent`（内容里必须有 `DrawerTitle`）、`DrawerTitle`、`DrawerDescription`、`DrawerClose` |
+| `reka-ui@2.12.0` Progress | `ProgressRoot`（`modelValue` 可为 number/null，`max`，`@update:model-value`）、`ProgressIndicator`（**不提供宽度**，需自己用 `transform: scaleX()` 画进度） |
+| `reka-ui@2.12.0` Switch | `SwitchRoot`（`modelValue` 布尔，`disabled`，`id`，`@update:model-value`）、`SwitchThumb`；根元素有 `data-state="checked|unchecked"` |
+| `reka-ui@2.12.0` ToggleGroup | `ToggleGroupRoot`（`type="single"`，`modelValue`，`@update:model-value` 载荷 `AcceptableValue | AcceptableValue[]`）、`ToggleGroupItem`（`value`；选中态 `data-state="on"`） |
+| `reka-ui@2.12.0` ScrollArea | `ScrollAreaRoot`（`type`: `auto|always|scroll|hover|glimpse`，`scrollHideDelay`）、`ScrollAreaViewport`（`data-reka-scroll-area-viewport`）、`ScrollAreaScrollbar`（`orientation`）、`ScrollAreaThumb`、`ScrollAreaCorner` |
+| `reka-ui@2.12.0` Tooltip | 必须由 `TooltipProvider`（`delayDuration`）包住 `TooltipRoot`（`disabled`）；`TooltipTrigger`（`as-child`）、`TooltipPortal`、`TooltipContent`（`side`/`sideOffset`/`collisionPadding`） |
+| `reka-ui@2.12.0` ContextMenu | `ContextMenuRoot` → `ContextMenuTrigger`（`as-child`，默认 span）→ `ContextMenuPortal` → `ContextMenuContent`（`collisionPadding`）；`ContextMenuItem`（`disabled`、`@select`）、`ContextMenuSeparator` |
+| `reka-ui@2.12.0` Toast | `ToastProvider`（`toastManager`/`duration`/`label`/`limit`）、`ToastPortal`、`ToastViewport`（默认 `ol`）、`ToastRoot`（`:toast="item"`，读 `toast.open`）、`ToastTitle`/`ToastDescription`（空 slot 时自动渲染 toast.title/description）、`ToastClose`；`createToastManager<Data>()` 为模块级管理器，`useToastManager<Data>()` 必须在 Provider 的**子组件** setup 中调用 |
+| `lucide-vue-next@1.0.0` | 具名导出 `X`、`LoaderCircle`、`Inbox`；`size` 接受 number；包仍标 deprecated（M0 已记录） |
+| `vue@3.5.47` + `vue-tsc@3.4.1` | `defineModel`（含 `defineModel<boolean>('open')`）、`defineOptions({ inheritAttrs: false })`、`onScopeDispose` 均通过类型检查 |
+| Node 26.14 | 可直接 `import('.../src/theme.ts')` 运行 TS 纯函数（类型剥离，无需加载器） |
+
+### 偏差 / 设计取舍
+
+1. **无新增依赖**：不使用 vitest 等 §3 外测试框架；验收脚本为 Node 原生 + PowerShell。
+2. **主题持久化暂用 localStorage**（`archivekit.theme`）：settings store 为唯一写入入口；M5 Rust settings 命令落地后以其为准。
+3. **Toast 需拆子组件**：`useToastManager()` 无法在渲染自身 `ToastProvider` 的同一组件 setup 中 inject，故 `Toast.vue`（Provider）+ `ToastStack.vue`（消费）分离；App.vue 只挂一个 `<Toast />`。
+4. **颜色门禁只看源码**：`.vue/.css`，排除 `tokens.css`；Tailwind v4 preflight / `dist/` 不扫。空背景/边框使用关键字 `transparent`/`none`（非色值字面量），门禁不拦。
+5. **Drawer 采用 reka-ui 2.12 自带 `Drawer*` 原语**（vaul 风格）：`update:open` 双参，模板 `v-model:open` 取首参即可。
+6. **`check-colors.ps1` 每次新增 .vue/.css 都会扫到**：保持只用 `var(--*)`；若需新颜色只能改 `tokens.css` 并同步 §8.1 评审。
+
+### 下游必须知道的坑（M6a 新增）
+
+- `scripts/check.ps1` 现在是 **6 关**（fmt/clippy/test/colors/typecheck/build）；`-SkipFrontend` 跳过 colors+typecheck+build；加 `-E2E` 为 7 关。
+- 沙箱离线跑 Rust：**不要 source `.tools/env.ps1` 的 `CARGO_HOME`**（它指向空缓存 `.tools/cargo-home`）。保留系统默认 `CARGO_HOME=D:\software\rust\cargo`，只设 `$env:CARGO_NET_OFFLINE='true'`；本会话成功命令是 `powershell -NoProfile -ExecutionPolicy Bypass -Command "$env:CARGO_NET_OFFLINE='true'; & 'D:\github\ArchiveKit\scripts\check.ps1'"`。沙箱内直接 `powershell -NoProfile -File scripts/check.ps1` 会被 ExecutionPolicy 拦截（用户本机按脚本注释加 Bypass）。
+- M6b 使用约定：
+  - `Dialog`/`Drawer` 用 `v-model:open`；`title`/`description` 可 props 或同名 slot；`footer`/`trigger` 为 slot；关闭按钮内置。
+  - `IconButton` 的 `label` 必填；其根节点是 Tooltip，**不要**放进 `as-child` 触发器中（内部 `button` 才是触发器）。
+  - `Tooltip` 默认 slot 必须单根元素；需要多个子节点请先包一个元素。
+  - `toast({ title, description, tone })` 从 `components/ui` barrel 导入；App.vue 已挂全局 `<Toast />`，M6b 不要再挂第二个。
+  - `ScrollArea` 需要父容器有确定高度（如 `height: 100%`）才滚动；虚拟列表（`@tanstack/vue-virtual`）在 M6b 组合时以 Viewport 滚动元素为准。
+  - `Progress` 支持 `value=null` 不确定态；显示数字请加 `.tabular-nums` 或 `[data-numeric]`。
+  - 主题切换调 `useSettingsStore().setTheme('system'|'light'|'dark')`；`useTheme()` 已在 App.vue 挂载并监听系统变化。
+  - 动效只能 opacity/transform，时长 150–200ms；可复用 base.css 的 `ak-fade-in`/`ak-pop-in`/`ak-slide-in-right`/`ak-slide-in-left`，禁止给 color/background 加 transition。
+- `lucide-vue-next@1.0.0` 仍为 deprecated（M0 记录）；只按需 named import 图标，不要整包导入。
+
+### 本会话 `scripts/check.ps1` 原文输出
+
+```
+[1/6] fmt ... OK (0.8s)
+[2/6] clippy ... OK (11.1s)
+[3/6] test ... OK (145.7s)
+[4/6] colors ... OK (0.9s)
+[5/6] typecheck ... OK (7.9s)
+[6/6] build ... OK (8.3s)
+ALL 6 GATES PASSED (174.7s)
+```
+## 历史：M4（RAR 只读）已完成（会话 S4，2026-12-15）
 
 - 范围纪律：只做 M4（RAR 只读），做完即停。**M5 / 前端 UI / `contract.ts` 未动**。
 - 验收结论：
@@ -464,7 +862,7 @@ ALL 5 GATES PASSED (190.9s)
 
 > 每个会话结束必须更新本文件；下一个会话开工前必读。只保留最新状态，历史决策**追加不删**。
 
-## 当前状态
+## 历史状态（M4 提交前）
 - 已完成里程碑：**M0 / M1 / M2a / M2b / M2c / M3 / M4**。引擎支持 zip / tar / tar.gz / gz / 7z 的 list + extract + create，以及 RAR 的 list + extract（只读）。M4 门禁五关全绿见本文件顶部；`cargo test --workspace` 共 **124** 个测试全绿；RAR 内存验收 `scripts/verify-rar-memory.ps1` PASS。**下一步：M5（见 `docs/prompts/ready/`）**。
 - 下方「历史：M0 时的状态」等小节是 M0 快照，仅供参考，不要当作当前状态。
 - M0 时代的空窗验证（`pnpm tauri dev` 960×640 通过）与远端推送状态见下方历史小节；M1~M4 均**未提交**，工作区改动待用户决定何时 commit/push。
@@ -549,12 +947,24 @@ ALL 5 GATES PASSED (138.9s)
 ## 关键文件索引
 - 契约：`apps/desktop/src/api/contract.ts`
 - 错误码映射：`crates/ac-engine/src/error.rs`（11 变体 + `code()`，与 `ErrorCode` 一一对应）
-- 门禁：`scripts/check.ps1`（`-SkipFrontend` 只跑 Rust 三关）
+- 门禁：`scripts/check.ps1`（6 关；`-SkipFrontend` 只跑 Rust 三关）
 - Tauri 配置：`apps/desktop/src-tauri/tauri.conf.json`（960×640 / min 720×480 / 原生标题栏 / `com.archivekit.desktop`）
 - 权限：`apps/desktop/src-tauri/capabilities/default.json`
 - 前端构建：`apps/desktop/vite.config.ts`（port 1420 / strictPort / minify oxc）
 - 引擎后端：`crates/ac-engine/src/formats/{zip,zip_write,tar,gz,sevenz,sevenz_write}.rs`；公共层 `plan.rs`（条目规划）/ `layout.rs`（intoFolder）/ `safe_path.rs` / `progress.rs` / `detect.rs` / `limits.rs` / `encoding.rs`
 - CLI：`crates/ac-cli/src/main.rs`（list / extract / create / bench）
-- 验收脚本：`scripts/check.ps1`（`-E2E` 六关）/ `scripts/e2e-m2.ps1` / `scripts/verify-tar-write.ps1` / `scripts/verify-tar-streaming.ps1` / M3 `scripts/verify-sevenz.ps1`；探针 `crates/ac-engine/examples/sevenz_probe.rs`
+- 验收脚本：`scripts/check.ps1`（`-E2E` 七关）/ `scripts/e2e-m2.ps1` / `scripts/verify-tar-write.ps1` / `scripts/verify-tar-streaming.ps1` / M3 `scripts/verify-sevenz.ps1`；探针 `crates/ac-engine/examples/sevenz_probe.rs`
+## M6a 关键文件（追加）
+- 前端 UI 组件库：`apps/desktop/src/components/ui/`（`index.ts` barrel；`toast.ts` 全局 toast；`Dialog`/`Drawer`/`Tooltip`/`ContextMenu`/`Toast` 基于 reka-ui）
+- 主题：`apps/desktop/src/theme.ts` + `apps/desktop/src/composables/useTheme.ts` + `apps/desktop/src/stores/settings.ts`
+- 颜色门禁：`scripts/check-colors.ps1`（已接入 `scripts/check.ps1`）
+- M6a 验收：`scripts/verify-m6a.ps1` + `scripts/verify-m6a-theme.mjs`
 
-
+## M6b 关键文件（追加）
+- 魔数 / 归档纯逻辑：`apps/desktop/src/lib/{magic,archive-logic,format,debounce}.ts`
+- Mock 后端：`apps/desktop/src/api/mock.ts`
+- Stores：`apps/desktop/src/stores/{archive,tasks,settings}.ts`
+- 页面：`apps/desktop/src/views/{Home,Archive,Tasks,Settings,MiniProgress}.vue`
+- 页面组件：`apps/desktop/src/components/{TaskCard,CompressDrawer}.vue`；`components/ui/Popover.vue`
+- i18n：`apps/desktop/src/i18n/{zh-CN,en}.ts`
+- M6b 验收：`scripts/verify-m6b.ps1` + `scripts/verify-m6b-logic.mjs`

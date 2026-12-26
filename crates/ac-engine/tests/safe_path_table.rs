@@ -156,6 +156,21 @@ fn device_name_variants_are_prefixed() {
 
 #[cfg(windows)]
 #[test]
+fn to_verbatim_resolves_relative_paths_and_preserves_unc() {
+    let relative = Path::new("out/child");
+    let absolute = std::path::absolute(relative).unwrap();
+    assert_eq!(
+        safe_path::to_verbatim(relative),
+        safe_path::to_verbatim(&absolute)
+    );
+    assert_eq!(
+        safe_path::to_verbatim(Path::new(r"\\server\share\out")),
+        Path::new(r"\\?\UNC\server\share\out")
+    );
+}
+
+#[cfg(windows)]
+#[test]
 fn to_verbatim_prepends_prefix() {
     let p = safe_path::to_verbatim(Path::new(r"C:\dest\a"));
     assert!(p.as_os_str().to_string_lossy().starts_with(r"\\?\"));

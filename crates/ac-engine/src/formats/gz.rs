@@ -8,11 +8,11 @@
 //! * Writing with `GzBuilder::new().filename(bytes).mtime(u32).write(w, level)`
 //!   stores the original name in the gzip header (FNAME).
 //!
-//! The declared size is the 32-bit ISIZE trailer, so it wraps above 4 GiB;
-//! `Entry.size` is a display hint, extraction compares modulo 2^32.
+//! ISIZE only covers the last member modulo 2^32. Count decoded bytes for
+//! listing and let the decoder verify each member during extraction.
 
 use std::fs::File;
-use std::io::{BufReader, Read, Seek, SeekFrom, Write};
+use std::io::{BufReader, Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::Ordering;
 
@@ -40,7 +40,6 @@ pub struct GzReader {
 
 struct GzInfo {
     name: String,
-    size: u64,
     mtime: Option<i64>,
     packed: u64,
 }
@@ -55,7 +54,7 @@ impl GzReader {
         })
     }
 
-    /// Read the gzip header (name / mtime) plus the ISIZE trailer.
+    /// Read the gzip header (name / mtime) without decoding the body.
     fn info(&self) -> Result<GzInfo, ArchiveError> {
         let file = File::open(&self.path).map_err(map_io)?;
         let packed = file.metadata().map_err(map_io)?.len();
@@ -83,19 +82,12 @@ impl GzReader {
             None => (None, None),
         };
 
-        let mut file = File::open(&self.path).map_err(map_io)?;
-        file.seek(SeekFrom::End(-4)).map_err(map_io)?;
-        let mut isize_bytes = [0u8; 4];
-        file.read_exact(&mut isize_bytes).map_err(map_io)?;
-        let size = u64::from(u32::from_le_bytes(isize_bytes));
-
         let name = match raw_name {
             Some(raw) if !raw.is_empty() => normalise_path(&self.decoder.decode_name(&raw, false)),
             _ => default_name(&self.path),
         };
         Ok(GzInfo {
             name,
-            size,
             mtime,
             packed,
         })
@@ -105,10 +97,23 @@ impl GzReader {
 impl ArchiveReader for GzReader {
     fn list(&mut self) -> Result<Vec<Entry>, ArchiveError> {
         let info = self.info()?;
+        let limits = crate::limits::Limits::default();
+        let mut decoder =
+            MultiGzDecoder::new(BufReader::new(File::open(&self.path).map_err(map_io)?));
+        let mut buffer = vec![0; 256 * 1024];
+        let mut size = 0u64;
+        loop {
+            let read = decoder.read(&mut buffer).map_err(map_gz_error)?;
+            if read == 0 {
+                break;
+            }
+            size = size.saturating_add(read as u64);
+            limits.check_ratio(info.packed, size)?;
+        }
         Ok(vec![Entry {
             path: info.name,
             is_dir: false,
-            size: info.size,
+            size,
             packed_size: Some(info.packed),
             mtime: info.mtime,
             encrypted: false,
@@ -177,11 +182,11 @@ impl ArchiveReader for GzReader {
         let counter = counting.counter();
         let mut decoder = MultiGzDecoder::new(counting);
 
-        let verbatim_target = to_verbatim(&target);
-        let mut output = File::create(&verbatim_target).map_err(map_io)?;
         let mut buffer = vec![0u8; 256 * 1024];
         let mut written: u64 = 0;
-        let copy_result: Result<(), ArchiveError> = (|| {
+        req.limits.check_entry_count(1)?;
+        let mut space_budget = 0u64;
+        crate::layout::write_entry(&to_verbatim(&target), req.overwrite, |output| {
             loop {
                 if ctx.cancel.load(Ordering::Relaxed) {
                     return Err(ArchiveError::Cancelled);
@@ -191,33 +196,28 @@ impl ArchiveReader for GzReader {
                     Ok(read) => read,
                     Err(err) => return Err(map_gz_error(err)),
                 };
+                written = written.saturating_add(read as u64);
+                req.limits.check_ratio(info.packed, written)?;
+                if space_budget < read as u64 {
+                    space_budget = crate::limits::available_space(&req.dest_dir)?
+                        .saturating_sub(req.limits.disk_reserve)
+                        .min(16 * 1024 * 1024);
+                    if space_budget < read as u64 {
+                        return Err(ArchiveError::DiskFull(
+                            "insufficient space for gzip output".into(),
+                        ));
+                    }
+                }
+                space_budget -= read as u64;
                 output.write_all(&buffer[..read]).map_err(map_io)?;
-                written += read as u64;
-                req.limits.check_entry_write(info.size, written)?;
                 progress.emit(Progress {
                     bytes_done: counter.load(Ordering::Relaxed),
                     bytes_total: info.packed,
                     current: Some(info.name.clone()),
                 });
             }
-            output.flush().map_err(map_io)
-        })();
-
-        if let Err(err) = copy_result {
-            drop(output);
-            let _ = std::fs::remove_file(&verbatim_target);
-            return Err(err);
-        }
-        // ISIZE is 32 bits; compare modulo 2^32 so >4 GiB payloads still work.
-        if info.size != 0 && written % (1 << 32) != info.size {
-            drop(output);
-            let _ = std::fs::remove_file(&verbatim_target);
-            return Err(ArchiveError::Corrupt(format!(
-                "gzip size trailer says {} bytes but {} were inflated",
-                info.size, written
-            )));
-        }
-
+            Ok(())
+        })?;
         report.extracted = 1;
         report.bytes_written = written;
         progress.finish(Progress {

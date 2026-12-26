@@ -1,0 +1,623 @@
+{
+  "generatedAt": "2026-12-15T09:11:17.935Z",
+  "layout": {
+    "home-720x480": {
+      "innerWidth": 720,
+      "clientWidth": 720,
+      "scrollWidth": 720,
+      "bodyScrollWidth": 720,
+      "scrollHeight": 480,
+      "clientHeight": 480,
+      "horizontalScroll": false,
+      "offenders": []
+    },
+    "compress-drawer-720x480": {
+      "innerWidth": 720,
+      "clientWidth": 720,
+      "scrollWidth": 720,
+      "bodyScrollWidth": 720,
+      "scrollHeight": 480,
+      "clientHeight": 480,
+      "horizontalScroll": false,
+      "offenders": []
+    },
+    "archive-720x480": {
+      "innerWidth": 720,
+      "clientWidth": 720,
+      "scrollWidth": 720,
+      "bodyScrollWidth": 720,
+      "scrollHeight": 480,
+      "clientHeight": 480,
+      "horizontalScroll": false,
+      "offenders": []
+    },
+    "archive-search-720x480": {
+      "innerWidth": 720,
+      "clientWidth": 720,
+      "scrollWidth": 720,
+      "bodyScrollWidth": 720,
+      "scrollHeight": 480,
+      "clientHeight": 480,
+      "horizontalScroll": false,
+      "offenders": []
+    },
+    "popover": {
+      "left": 456,
+      "right": 696,
+      "top": 66,
+      "width": 240,
+      "minWidth": "240px",
+      "backgroundColor": "rgb(255, 255, 255)",
+      "boxShadow": "rgba(16, 24, 40, 0.06) 0px 1px 2px 0px, rgba(16, 24, 40, 0.06) 0px 8px 24px 0px",
+      "overflowChildren": []
+    },
+    "archive-popover-720x480": {
+      "innerWidth": 720,
+      "clientWidth": 720,
+      "scrollWidth": 720,
+      "bodyScrollWidth": 720,
+      "scrollHeight": 480,
+      "clientHeight": 480,
+      "horizontalScroll": false,
+      "offenders": []
+    },
+    "tasks-720x480": {
+      "innerWidth": 720,
+      "clientWidth": 705,
+      "scrollWidth": 705,
+      "bodyScrollWidth": 705,
+      "scrollHeight": 526,
+      "clientHeight": 480,
+      "horizontalScroll": false,
+      "offenders": []
+    },
+    "settings-720x480": {
+      "innerWidth": 720,
+      "clientWidth": 705,
+      "scrollWidth": 705,
+      "bodyScrollWidth": 705,
+      "scrollHeight": 526,
+      "clientHeight": 480,
+      "horizontalScroll": false,
+      "offenders": []
+    },
+    "settings-custom-720x480": {
+      "innerWidth": 720,
+      "clientWidth": 705,
+      "scrollWidth": 705,
+      "bodyScrollWidth": 705,
+      "scrollHeight": 526,
+      "clientHeight": 480,
+      "horizontalScroll": false,
+      "offenders": []
+    },
+    "mini-420x180": {
+      "innerWidth": 420,
+      "clientWidth": 420,
+      "scrollWidth": 420,
+      "bodyScrollWidth": 420,
+      "scrollHeight": 180,
+      "clientHeight": 180,
+      "horizontalScroll": false,
+      "offenders": []
+    },
+    "dialog-720x480": {
+      "innerWidth": 720,
+      "clientWidth": 720,
+      "scrollWidth": 720,
+      "bodyScrollWidth": 720,
+      "scrollHeight": 480,
+      "clientHeight": 480,
+      "horizontalScroll": false,
+      "offenders": []
+    }
+  },
+  "keyboard": {
+    "home": [
+      {
+        "tag": "A",
+        "cls": "router-link-active router-link-exact-active rail-brand",
+        "text": "ArchiveKit",
+        "ring": true,
+        "focusVisible": true,
+        "visible": true,
+        "inScope": true
+      },
+      {
+        "tag": "A",
+        "cls": "router-link-active router-link-exact-active rail-link is-active",
+        "text": "首页",
+        "ring": true,
+        "focusVisible": true,
+        "visible": true,
+        "inScope": true
+      },
+      {
+        "tag": "A",
+        "cls": "rail-link",
+        "text": "任务",
+        "ring": true,
+        "focusVisible": true,
+        "visible": true,
+        "inScope": true
+      },
+      {
+        "tag": "A",
+        "cls": "rail-link",
+        "text": "设置",
+        "ring": true,
+        "focusVisible": true,
+        "visible": true,
+        "inScope": true
+      },
+      {
+        "tag": "BUTTON",
+        "cls": "ak-button ak-button--secondary ak-button--sm",
+        "text": "选择文件",
+        "ring": true,
+        "focusVisible": true,
+        "visible": true,
+        "inScope": true
+      },
+      {
+        "tag": "BUTTON",
+        "cls": "recent-item",
+        "text": "ZIP ArchiveKit-Demo-100k.zip D:\\Download",
+        "ring": true,
+        "focusVisible": true,
+        "visible": true,
+        "inScope": true
+      },
+      {
+        "tag": "BUTTON",
+        "cls": "recent-item",
+        "text": "ZIP 旧资料-gbk.zip D:\\Downloads\\旧资料-gbk.zip",
+        "ring": true,
+        "focusVisible": true,
+        "visible": true,
+        "inScope": true
+      },
+      {
+        "tag": "BUTTON",
+        "cls": "recent-item",
+        "text": "TAR.GZ project-src.tar.gz D:\\Downloads\\p",
+        "ring": true,
+        "focusVisible": true,
+        "visible": true,
+        "inScope": true
+      },
+      {
+        "tag": "BUTTON",
+        "cls": "recent-item",
+        "text": "7Z photos.7z D:\\Backup\\photos.7z",
+        "ring": true,
+        "focusVisible": true,
+        "visible": true,
+        "inScope": true
+      },
+      {
+        "tag": "BUTTON",
+        "cls": "recent-item",
+        "text": "ZIP report-2026.zip D:\\Backup\\report-202",
+        "ring": true,
+        "focusVisible": true,
+        "visible": true,
+        "inScope": true
+      },
+      {
+        "tag": "BUTTON",
+        "cls": "recent-item",
+        "text": "RAR docs.rar D:\\Downloads\\docs.rar",
+        "ring": true,
+        "focusVisible": true,
+        "visible": true,
+        "inScope": true
+      }
+    ],
+    "compress-drawer": [
+      {
+        "tag": "BUTTON",
+        "cls": "ak-icon-button ak-icon-button--ghost ak-icon-button--sm",
+        "text": "关闭",
+        "ring": true,
+        "focusVisible": true,
+        "visible": true,
+        "inScope": true
+      },
+      {
+        "tag": "BUTTON",
+        "cls": "ak-button ak-button--ghost ak-button--sm",
+        "text": "添加文件",
+        "ring": true,
+        "focusVisible": true,
+        "visible": true,
+        "inScope": true
+      },
+      {
+        "tag": "BUTTON",
+        "cls": "ak-chip-close",
+        "text": "移除 note.txt",
+        "ring": true,
+        "focusVisible": true,
+        "visible": true,
+        "inScope": true
+      },
+      {
+        "tag": "BUTTON",
+        "cls": "ak-segmented-item",
+        "text": "ZIP",
+        "ring": true,
+        "focusVisible": true,
+        "visible": true,
+        "inScope": true
+      },
+      {
+        "tag": "BUTTON",
+        "cls": "ak-segmented-item",
+        "text": "标准",
+        "ring": true,
+        "focusVisible": true,
+        "visible": true,
+        "inScope": true
+      },
+      {
+        "tag": "INPUT",
+        "cls": "ak-input",
+        "text": "设置打开密码",
+        "ring": true,
+        "focusVisible": true,
+        "visible": true,
+        "inScope": true
+      },
+      {
+        "tag": "INPUT",
+        "cls": "ak-input",
+        "text": "选择或输入输出路径",
+        "ring": true,
+        "focusVisible": true,
+        "visible": true,
+        "inScope": true
+      },
+      {
+        "tag": "BUTTON",
+        "cls": "ak-button ak-button--secondary ak-button--md",
+        "text": "选择位置",
+        "ring": true,
+        "focusVisible": true,
+        "visible": true,
+        "inScope": true
+      },
+      {
+        "tag": "BUTTON",
+        "cls": "ak-button ak-button--secondary ak-button--md",
+        "text": "取消",
+        "ring": true,
+        "focusVisible": true,
+        "visible": true,
+        "inScope": true
+      },
+      {
+        "tag": "BUTTON",
+        "cls": "ak-button ak-button--primary ak-button--md",
+        "text": "开始压缩",
+        "ring": true,
+        "focusVisible": true,
+        "visible": true,
+        "inScope": true
+      }
+    ],
+    "tasks": [
+      {
+        "tag": "BUTTON",
+        "cls": "ak-button ak-button--secondary ak-button--sm",
+        "text": "取消",
+        "ring": true,
+        "focusVisible": true,
+        "visible": true,
+        "inScope": true
+      },
+      {
+        "tag": "LI",
+        "cls": "ak-toast",
+        "text": "任务已开始",
+        "ring": true,
+        "focusVisible": true,
+        "visible": true,
+        "inScope": true
+      },
+      {
+        "tag": "BUTTON",
+        "cls": "ak-icon-button ak-icon-button--ghost ak-icon-button--sm",
+        "text": "关闭",
+        "ring": true,
+        "focusVisible": true,
+        "visible": true,
+        "inScope": true
+      },
+      {
+        "tag": "A",
+        "cls": "rail-brand",
+        "text": "ArchiveKit",
+        "ring": true,
+        "focusVisible": true,
+        "visible": true,
+        "inScope": true
+      },
+      {
+        "tag": "A",
+        "cls": "rail-link",
+        "text": "首页",
+        "ring": true,
+        "focusVisible": true,
+        "visible": true,
+        "inScope": true
+      },
+      {
+        "tag": "A",
+        "cls": "router-link-active router-link-exact-active rail-link is-active",
+        "text": "任务",
+        "ring": true,
+        "focusVisible": true,
+        "visible": true,
+        "inScope": true
+      },
+      {
+        "tag": "A",
+        "cls": "rail-link",
+        "text": "设置",
+        "ring": true,
+        "focusVisible": true,
+        "visible": true,
+        "inScope": true
+      }
+    ],
+    "settings": [
+      {
+        "tag": "BUTTON",
+        "cls": "ak-segmented-item",
+        "text": "压缩包旁",
+        "ring": true,
+        "focusVisible": true,
+        "visible": true,
+        "inScope": true
+      },
+      {
+        "tag": "BUTTON",
+        "cls": "ak-segmented-item",
+        "text": "自动",
+        "ring": true,
+        "focusVisible": true,
+        "visible": true,
+        "inScope": true
+      },
+      {
+        "tag": "BUTTON",
+        "cls": "ak-segmented-item",
+        "text": "自动重命名",
+        "ring": true,
+        "focusVisible": true,
+        "visible": true,
+        "inScope": true
+      },
+      {
+        "tag": "BUTTON",
+        "cls": "ak-switch",
+        "text": "完成后打开文件夹",
+        "ring": true,
+        "focusVisible": true,
+        "visible": true,
+        "inScope": true
+      },
+      {
+        "tag": "BUTTON",
+        "cls": "ak-segmented-item",
+        "text": "跟随系统",
+        "ring": true,
+        "focusVisible": true,
+        "visible": true,
+        "inScope": true
+      },
+      {
+        "tag": "BUTTON",
+        "cls": "ak-segmented-item",
+        "text": "简体中文",
+        "ring": true,
+        "focusVisible": true,
+        "visible": true,
+        "inScope": true
+      },
+      {
+        "tag": "BUTTON",
+        "cls": "ak-switch",
+        "text": "右键菜单",
+        "ring": true,
+        "focusVisible": true,
+        "visible": true,
+        "inScope": true
+      },
+      {
+        "tag": "BUTTON",
+        "cls": "ak-switch",
+        "text": "完成后自动关闭进度小窗",
+        "ring": true,
+        "focusVisible": true,
+        "visible": true,
+        "inScope": true
+      },
+      {
+        "tag": "LI",
+        "cls": "ak-toast",
+        "text": "任务已开始",
+        "ring": true,
+        "focusVisible": true,
+        "visible": true,
+        "inScope": true
+      },
+      {
+        "tag": "BUTTON",
+        "cls": "ak-icon-button ak-icon-button--ghost ak-icon-button--sm",
+        "text": "关闭",
+        "ring": true,
+        "focusVisible": true,
+        "visible": true,
+        "inScope": true
+      },
+      {
+        "tag": "A",
+        "cls": "rail-brand",
+        "text": "ArchiveKit",
+        "ring": true,
+        "focusVisible": true,
+        "visible": true,
+        "inScope": true
+      },
+      {
+        "tag": "A",
+        "cls": "rail-link",
+        "text": "首页",
+        "ring": true,
+        "focusVisible": true,
+        "visible": true,
+        "inScope": true
+      },
+      {
+        "tag": "A",
+        "cls": "rail-link",
+        "text": "任务",
+        "ring": true,
+        "focusVisible": true,
+        "visible": true,
+        "inScope": true
+      },
+      {
+        "tag": "A",
+        "cls": "router-link-active router-link-exact-active rail-link is-active",
+        "text": "设置",
+        "ring": true,
+        "focusVisible": true,
+        "visible": true,
+        "inScope": true
+      }
+    ],
+    "dialog": [
+      {
+        "tag": "BUTTON",
+        "cls": "ak-icon-button ak-icon-button--ghost ak-icon-button--sm",
+        "text": "Close",
+        "ring": true,
+        "focusVisible": true,
+        "visible": true,
+        "inScope": true
+      },
+      {
+        "tag": "BUTTON",
+        "cls": "ak-button ak-button--primary ak-button--md",
+        "text": "Done",
+        "ring": true,
+        "focusVisible": true,
+        "visible": true,
+        "inScope": true
+      }
+    ]
+  },
+  "perf": {
+    "scroll": {
+      "frames": 167,
+      "avgMs": 17.97,
+      "p50Ms": 18,
+      "p95Ms": 18.1,
+      "maxMs": 35.6,
+      "fps": 55.7,
+      "domRows": 20,
+      "totalHeight": 3596400,
+      "clientHeight": 283,
+      "scrollTop": 3596117,
+      "firstRowBefore": "dir-00/sub-00/file-000100.dat",
+      "firstRowAfter": "dir-09/sub-09/file-098099.log"
+    },
+    "trace": {
+      "raf": {
+        "frames": 84,
+        "avgMs": 17.85,
+        "p50Ms": 17.9,
+        "p95Ms": 18.3,
+        "maxMs": 18.7,
+        "fps": 56,
+        "domRows": 25,
+        "totalHeight": 3596400,
+        "clientHeight": 283,
+        "scrollTop": 3596117,
+        "firstRowBefore": "dir-00/sub-00/file-000100.dat",
+        "firstRowAfter": "dir-09/sub-09/file-087099.jpg"
+      },
+      "traceEventCount": 7453,
+      "drawFrameCount": 116,
+      "medianFrameIntervalMs": 17.86,
+      "p95FrameIntervalMs": 22.07,
+      "fpsFromDrawFrames": 56
+    }
+  },
+  "screenshots": [
+    {
+      "file": "docs/ui/m6c-720x480-home.png",
+      "width": 720,
+      "height": 480,
+      "bytes": 27669
+    },
+    {
+      "file": "docs/ui/m6c-720x480-compress-drawer.png",
+      "width": 720,
+      "height": 480,
+      "bytes": 50046
+    },
+    {
+      "file": "docs/ui/m6c-720x480-archive-100k.png",
+      "width": 720,
+      "height": 480,
+      "bytes": 25096
+    },
+    {
+      "file": "docs/ui/m6c-720x480-archive-100k-search.png",
+      "width": 720,
+      "height": 480,
+      "bytes": 53817
+    },
+    {
+      "file": "docs/ui/m6c-720x480-extract-popover.png",
+      "width": 720,
+      "height": 480,
+      "bytes": 60257
+    },
+    {
+      "file": "docs/ui/m6c-720x480-tasks.png",
+      "width": 720,
+      "height": 480,
+      "bytes": 18671
+    },
+    {
+      "file": "docs/ui/m6c-720x480-settings.png",
+      "width": 720,
+      "height": 480,
+      "bytes": 29437
+    },
+    {
+      "file": "docs/ui/m6c-720x480-settings-custom.png",
+      "width": 720,
+      "height": 480,
+      "bytes": 31177
+    },
+    {
+      "file": "docs/ui/m6c-420x180-mini.png",
+      "width": 420,
+      "height": 180,
+      "bytes": 10728
+    },
+    {
+      "file": "docs/ui/m6c-720x480-dialog.png",
+      "width": 720,
+      "height": 480,
+      "bytes": 15673
+    }
+  ],
+  "issueCount": 0
+}

@@ -75,3 +75,29 @@ export interface Settings {
   autoCloseMini: boolean
   recent: string[]
 }
+
+export interface TaskHandle {
+  id: string
+  cancel(): void | Promise<void>
+}
+
+export type TaskListener = (event: TaskEvent) => void
+export interface Backend {
+  openArchive(path: string, options?: { filenameEncoding?: string; password?: string }): Promise<ArchiveInfo>
+  startExtract(args: ExtractArgs, listener: TaskListener): Promise<TaskHandle>
+  startCompress(args: CompressArgs, listener: TaskListener): Promise<TaskHandle>
+  attachActiveTask(listener: TaskListener): Promise<void>
+  getSettings(): Promise<Settings>
+  saveSettings(settings: Settings): Promise<void>
+  pickFiles(): Promise<string[]>
+  pickDirectory(): Promise<string>
+  openFolder(path: string): Promise<void>
+  setShellMenu(enabled: boolean): Promise<void>
+  launchArgs(): Promise<{ action: string; paths: string[] }[]>
+  identifyArchive(path: string): Promise<boolean>
+  retryMini(taskId: string, password: string): Promise<void>
+  cancelTask(taskId: string): Promise<void>
+  miniFrame(): Promise<void>
+  closeMiniWindow(taskId: string): Promise<void>
+  dismissMini(taskId: string): Promise<void>
+}

@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "主窗口默认能力：core + dialog + opener（不引入 fs 插件，所有文件 IO 走 Rust 命令）",
+  "description": "仅主窗口需要拖放和单实例事件。小窗通过 Rust 命令与 Channel 接收任务。",
   "windows": ["main"],
-  "permissions": ["core:default", "dialog:default", "opener:default"]
+  "permissions": ["core:event:allow-listen", "core:event:allow-unlisten"]
 }

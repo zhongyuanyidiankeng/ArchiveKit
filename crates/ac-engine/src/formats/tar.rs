@@ -177,17 +177,17 @@ impl ArchiveReader for TarReader {
                     }
                 };
 
-                if entry_type.is_dir() {
-                    let verbatim = to_verbatim(&joined);
-                    std::fs::create_dir_all(&verbatim).map_err(map_io)?;
-                    continue;
-                }
-
                 if has_reparse_ancestor(&req.dest_dir, &joined) {
                     report.skipped += 1;
                     report.warnings.push(format!(
                         "skipped entry {name:?}: parent is a reparse point (symlink/junction)"
                     ));
+                    continue;
+                }
+
+                if entry_type.is_dir() {
+                    let verbatim = to_verbatim(&joined);
+                    std::fs::create_dir_all(&verbatim).map_err(map_io)?;
                     continue;
                 }
 
@@ -207,10 +207,8 @@ impl ArchiveReader for TarReader {
                     std::fs::create_dir_all(to_verbatim(parent)).map_err(map_io)?;
                 }
 
-                let verbatim_target = to_verbatim(&target);
-                let mut output = File::create(&verbatim_target).map_err(map_io)?;
                 let mut written: u64 = 0;
-                let copy_result: Result<(), ArchiveError> = (|| {
+                crate::layout::write_entry(&to_verbatim(&target), req.overwrite, |output| {
                     loop {
                         if ctx.cancel.load(Ordering::Relaxed) {
                             return Err(ArchiveError::Cancelled);
@@ -230,22 +228,13 @@ impl ArchiveReader for TarReader {
                             current: Some(name.clone()),
                         });
                     }
-                    output.flush().map_err(map_io)
-                })();
-
-                if let Err(err) = copy_result {
-                    drop(output);
-                    let _ = std::fs::remove_file(&verbatim_target);
-                    return Err(err);
-                }
-                if written != declared {
-                    drop(output);
-                    let _ = std::fs::remove_file(&verbatim_target);
-                    return Err(ArchiveError::Corrupt(format!(
-                    "tar entry {name:?} is truncated: declared {declared} bytes, read {written}"
-                )));
-                }
-
+                    if written != declared {
+                        return Err(ArchiveError::Corrupt(format!(
+                            "tar entry {name:?} is truncated: declared {declared} bytes, read {written}"
+                        )));
+                    }
+                    Ok(())
+                })?;
                 report.extracted += 1;
                 report.bytes_written += written;
             }

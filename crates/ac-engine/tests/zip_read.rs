@@ -60,6 +60,93 @@ fn ctx<'a>(cancel: &'a AtomicBool, sink: &'a (dyn Fn(Progress) + Sync)) -> TaskC
 
 fn noop(_: Progress) {}
 
+#[test]
+fn regression_duplicates_preserve_central_directory_order() {
+    let tmp = TempDir::new("duplicate");
+    let path = tmp.join("duplicates.zip");
+    let mut writer = ZipWriter::new(std::io::Cursor::new(Vec::new()));
+    for (name, bytes) in [(b"one.txt", "first"), (b"two.txt", "second")] {
+        writer.start_file_with_options(stored(name)).unwrap();
+        writer.write_all(bytes.as_bytes()).unwrap();
+    }
+    let mut bytes = writer.finish().unwrap().into_inner();
+    for i in 0..bytes.len() - 6 {
+        if &bytes[i..i + 7] == b"two.txt" {
+            bytes[i..i + 7].copy_from_slice(b"one.txt");
+        }
+    }
+    std::fs::write(&path, &bytes).unwrap();
+    let mut iter =
+        zip::unstable::read::ZipIterable::try_new(std::io::Cursor::new(&bytes), Default::default())
+            .unwrap();
+    assert_eq!(iter.len(), 2);
+    let mut body = std::io::Cursor::new(&bytes);
+    for entry in iter.files().unwrap() {
+        let mut data = String::new();
+        entry
+            .unwrap()
+            .with_reader(&mut body, zip::ZipReadOptions::new().password(None))
+            .unwrap()
+            .read_to_string(&mut data)
+            .unwrap();
+        assert!(!data.is_empty());
+    }
+    let mut reader = open(&path, &OpenOptions::default()).unwrap();
+    let entries = reader.list().unwrap();
+    assert_eq!(entries.len(), 2);
+    assert_eq!(entries[0].path, entries[1].path);
+    for policy in [Overwrite::Rename, Overwrite::Skip, Overwrite::Overwrite] {
+        let dest = tmp.join(&format!("{policy:?}"));
+        let mut req = request(&dest);
+        req.overwrite = policy;
+        let report = reader
+            .extract(&req, &ctx(&AtomicBool::new(false), &noop))
+            .unwrap();
+        let first = if policy == Overwrite::Overwrite {
+            "second"
+        } else {
+            "first"
+        };
+        assert_eq!(
+            std::fs::read_to_string(dest.join("one.txt")).unwrap(),
+            first
+        );
+        assert_eq!(
+            report.skipped,
+            if policy == Overwrite::Skip { 1 } else { 0 }
+        );
+        if policy == Overwrite::Rename {
+            assert_eq!(std::fs::read(dest.join("one (1).txt")).unwrap(), b"second");
+        }
+    }
+}
+
+#[test]
+fn regression_cancelled_overwrite_preserves_previous_file() {
+    let tmp = TempDir::new("cancel-overwrite");
+    let path = tmp.join("cancel.zip");
+    let mut writer = ZipWriter::new(File::create(&path).unwrap());
+    writer.start_file_with_options(stored(b"data.bin")).unwrap();
+    writer.write_all(&vec![0; 600_000]).unwrap();
+    drop(writer.finish().unwrap());
+    let dest = tmp.join("out");
+    std::fs::create_dir_all(&dest).unwrap();
+    std::fs::write(dest.join("data.bin"), b"keep").unwrap();
+    let mut req = request(&dest);
+    req.overwrite = Overwrite::Overwrite;
+    let mut reader = open(&path, &OpenOptions::default()).unwrap();
+    let flag = AtomicBool::new(false);
+    let result = reader.extract(
+        &req,
+        &ctx(&flag, &|_| {
+            flag.store(true, std::sync::atomic::Ordering::Relaxed)
+        }),
+    );
+    assert!(matches!(result, Err(ArchiveError::Cancelled)));
+    assert_eq!(std::fs::read(dest.join("data.bin")).unwrap(), b"keep");
+    assert_eq!(std::fs::read_dir(&dest).unwrap().count(), 1);
+}
+
 fn request(dest: &Path) -> ExtractRequest {
     ExtractRequest {
         dest_dir: dest.to_path_buf(),
